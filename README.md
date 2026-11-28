@@ -1,7 +1,7 @@
 JT65/JT9/JT4/FT8/WSPR/FSQ Encoder Library for Arduino
 =====================================================
 
-This library very simply generates a set of channel symbols for JT65, JT9, JT4, FT8, or WSPR based on the user providing a properly formatted Type 6 message for JT65, JT9, or JT4 (which is 13 valid characters), Type 0.0 or 0.5 message for FT8 (v2.0.0 protocol) or a Type 1, Type 2, or Type 3 message for WSPR. It will also generate an arbitrary FSQ message of up to 130 characters (non-directed) or 100 characters (directed). When paired with a synthesizer that can output frequencies in fine, phase-continuous tuning steps (such as the Si5351), then a beacon or telemetry transmitter can be created which can change the transmitted characters as needed from the Arduino.
+This library very simply generates a set of channel symbols for JT65, JT9, JT4, FT8, or WSPR based on the user providing a properly formatted Type 6 message for JT65, JT9, or JT4 (which is 13 valid characters), Type 0.0 or 0.5 message for FT8 (v2.0.0 protocol) or a Type 1, Type 2, or Type 3 message for WSPR. With the full packmsg path enabled (`JTENCODE_FULL_PACKMSG`, see [Message Encoding Path](#message-encoding-path-compact-vs-full-packmsg)), JT65/JT9/JT4 also accept standard messages — callsign, grid, and report in the usual WSJT-X formats (including `CQ`/`QRZ`/`DE` prefixes and `/P`-style suffixes) — which are then encoded as the corresponding standard message types instead of as free text. It will also generate an arbitrary FSQ message of up to 130 characters (non-directed) or 100 characters (directed). When paired with a synthesizer that can output frequencies in fine, phase-continuous tuning steps (such as the Si5351), then a beacon or telemetry transmitter can be created which can change the transmitted characters as needed from the Arduino.
 
 Please feel free to use the issues feature of GitHub if you run into problems or have suggestions for important features to implement.
 
@@ -191,7 +191,10 @@ Public Methods
  * Takes an arbitrary message of up to 13 allowable characters and returns
  * a channel symbol table.
  *
- * message - Plaintext Type 6 message.
+ * message - Plaintext Type 6 message (compact path, the default). With
+ *  JTENCODE_FULL_PACKMSG enabled, standard WSJT-X messages are also accepted
+ *  (callsign, grid, and report in the usual formats) and are encoded as the
+ *  corresponding standard message type instead of as free text.
  * symbols - Array of channel symbols to transmit returned by the method.
  *  Ensure that you pass a uint8_t array of at least size JT65_SYMBOL_COUNT to the method.
  *
@@ -205,7 +208,10 @@ Public Methods
  * Takes an arbitrary message of up to 13 allowable characters and returns
  * a channel symbol table.
  *
- * message - Plaintext Type 6 message.
+ * message - Plaintext Type 6 message (compact path, the default). With
+ *  JTENCODE_FULL_PACKMSG enabled, standard WSJT-X messages are also accepted
+ *  (callsign, grid, and report in the usual formats) and are encoded as the
+ *  corresponding standard message type instead of as free text.
  * symbols - Array of channel symbols to transmit returned by the method.
  *  Ensure that you pass a uint8_t array of at least size JT9_SYMBOL_COUNT to the method.
  *
@@ -220,7 +226,10 @@ Public Methods
  * Takes an arbitrary message of up to 13 allowable characters and returns
  * a channel symbol table.
  *
- * message - Plaintext Type 6 message.
+ * message - Plaintext Type 6 message (compact path, the default). With
+ *  JTENCODE_FULL_PACKMSG enabled, standard WSJT-X messages are also accepted
+ *  (callsign, grid, and report in the usual formats) and are encoded as the
+ *  corresponding standard message type instead of as free text.
  * symbols - Array of channel symbols to transmit returned by the method.
  *  Ensure that you pass a uint8_t array of at least size JT4_SYMBOL_COUNT to the method.
  *

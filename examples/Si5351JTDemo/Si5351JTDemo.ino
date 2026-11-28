@@ -6,6 +6,10 @@
 // (a Type 6 message) in JT65, JT9, JT4, a type 0.0 or type 0.5 FT8 message,
 // a FSQ message, or a standard Type 1 message in WSPR.
 //
+// With the full packmsg path enabled (JTENCODE_FULL_PACKMSG), the JT
+// modes also accept standard WSJT-X messages (callsign/grid/report),
+// encoded as the corresponding standard message type instead of free text.
+//
 // Connect a momentary push button to pin 12 to use as the
 // transmit trigger. Get fancy by adding your own code to trigger
 // off of the time from a GPS or your PC via virtual serial.
