@@ -25,8 +25,8 @@
 //   The Si5351 output is fed to your transmitter (e.g. via a buffer/driver).
 //
 // Timing:
-//   WSPR transmissions start 2 seconds into an even UTC minute (hh:XX:02),
-//   so this sketch waits until the top of the next 10-minute slot + 2 s,
+//   WSPR transmissions start 1 second into an even UTC minute (hh:XX:01),
+//   so this sketch waits until the top of the next 10-minute slot + 1 s,
 //   then transmits the 162-symbol packet (~110.6 s). Time comes from an
 //   NTP query over WiFi, re-synced every 60 s to correct drift.
 //
@@ -388,9 +388,9 @@ void loop()
   }
 
   // 3. Compute the next 10-minute slot and the transmit instant
-  //    (2 seconds into the even minute, per the WSPR spec)
+  //    (1 second into the even minute, per the WSPR spec)
   unsigned long next_slot = (last_sync_epoch / TX_INTERVAL + 1) * TX_INTERVAL;
-  unsigned long next_transmit = next_slot + 2;
+  unsigned long next_transmit = next_slot + 1;
 
   Serial.print("Next WSPR slot: ");
   printTime(next_transmit);
@@ -431,7 +431,7 @@ void loop()
         return;
       }
       next_slot = (last_sync_epoch / TX_INTERVAL + 1) * TX_INTERVAL;
-      next_transmit = next_slot + 2;
+      next_transmit = next_slot + 1;
       continue;
     }
     delay(100);
