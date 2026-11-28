@@ -82,7 +82,9 @@ Si5351 si5351;
 JTEncode jtencode;
 
 // Global variables
-unsigned long freq;
+// uint64_t (not unsigned long) so that 2m/6m frequencies (e.g. 144,075,000 Hz)
+// do not overflow when scaled by 100 in set_freq(). See issue #32.
+uint64_t freq;
 char message[] = "N0CALL AA00";
 char call[] = "N0CALL";
 char loc[] = "AA00";
@@ -103,7 +105,7 @@ void encode()
   si5351.output_enable(SI5351_CLK0, 1);
   digitalWrite(LED_PIN, HIGH);
 
-  // Now transmit the channel symbols
+  // FSQ modes: count symbols up to the terminator marker
   if(cur_mode == MODE_FSQ_2 || cur_mode == MODE_FSQ_3 || cur_mode == MODE_FSQ_4_5 || cur_mode == MODE_FSQ_6)
   {
     uint8_t j = 0;
@@ -113,9 +115,14 @@ void encode()
     symbol_count = j - 1;
   }
 
+  // Now transmit the channel symbols
+  // 2m/6m note: above ~80 MHz the Si5351 takes longer to lock each new
+  // frequency; see issue #32 for the documented workaround (manual set_freq
+  // with a pre-computed frequency and a reduced tone delay, e.g. FT8_DELAY 156
+  // and JT65_DELAY 362).
   for(i = 0; i < symbol_count; i++)
   {
-      si5351.set_freq((freq * 100) + (tx_buffer[i] * tone_spacing), SI5351_CLK0);
+      si5351.set_freq((freq * 100ULL) + ((uint64_t)tx_buffer[i] * tone_spacing), SI5351_CLK0);
       delay(tone_delay);
   }
 

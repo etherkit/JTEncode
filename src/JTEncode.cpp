@@ -1464,7 +1464,7 @@ void JTEncode::ft8_encode(uint8_t* codeword, uint8_t* symbols)
 void JTEncode::jt65_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 {
   uint8_t i, j = 0;
-  const uint8_t sync_vector[JT65_SYMBOL_COUNT] =
+  static const uint8_t sync_vector[JT65_SYMBOL_COUNT] PROGMEM =
   {1, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0, 0,
    0, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 1,
    0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1,
@@ -1475,7 +1475,7 @@ void JTEncode::jt65_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 
   for(i = 0; i < JT65_SYMBOL_COUNT; i++)
   {
-    if(sync_vector[i])
+    if(pgm_read_byte(&sync_vector[i]))
     {
       symbols[i] = 0;
     }
@@ -1490,7 +1490,7 @@ void JTEncode::jt65_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 void JTEncode::jt9_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 {
   uint8_t i, j = 0;
-  const uint8_t sync_vector[JT9_SYMBOL_COUNT] =
+  static const uint8_t sync_vector[JT9_SYMBOL_COUNT] PROGMEM =
   {1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
    0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0,
    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1,
@@ -1499,7 +1499,7 @@ void JTEncode::jt9_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 
   for(i = 0; i < JT9_SYMBOL_COUNT; i++)
   {
-    if(sync_vector[i])
+    if(pgm_read_byte(&sync_vector[i]))
     {
       symbols[i] = 0;
     }
@@ -1514,7 +1514,7 @@ void JTEncode::jt9_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 void JTEncode::jt4_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 {
   uint8_t i;
-  const uint8_t sync_vector[JT4_SYMBOL_COUNT] =
+  static const uint8_t sync_vector[JT4_SYMBOL_COUNT] PROGMEM =
 	{0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0,
    0, 0, 0, 0, 1, 1, 0, 0, 0 ,0 ,0 ,0 ,0 ,0 ,0 ,0 ,0 ,0 ,1 ,0 ,1 ,1,
    0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0,
@@ -1528,14 +1528,14 @@ void JTEncode::jt4_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 
 	for(i = 0; i < JT4_SYMBOL_COUNT; i++)
 	{
-		symbols[i] = sync_vector[i] + (2 * g[i]);
+		symbols[i] = pgm_read_byte(&sync_vector[i]) + (2 * g[i]);
 	}
 }
 
 void JTEncode::wspr_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 {
   uint8_t i;
-  const uint8_t sync_vector[WSPR_SYMBOL_COUNT] =
+  static const uint8_t sync_vector[WSPR_SYMBOL_COUNT] PROGMEM =
 	{1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0,
 	 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0,
 	 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1,
@@ -1547,20 +1547,23 @@ void JTEncode::wspr_merge_sync_vector(uint8_t * g, uint8_t * symbols)
 
 	for(i = 0; i < WSPR_SYMBOL_COUNT; i++)
 	{
-		symbols[i] = sync_vector[i] + (2 * g[i]);
+		symbols[i] = pgm_read_byte(&sync_vector[i]) + (2 * g[i]);
 	}
 }
 
 void JTEncode::ft8_merge_sync_vector(uint8_t* symbols, uint8_t* output)
 {
-	const uint8_t costas7x7[7] = {3, 1, 4, 0, 6, 5, 2};
-	const uint8_t graymap[8] = {0, 1, 3, 2, 5, 6, 4, 7};
+	static const uint8_t costas7x7[7] PROGMEM = {3, 1, 4, 0, 6, 5, 2};
+	static const uint8_t graymap[8] PROGMEM = {0, 1, 3, 2, 5, 6, 4, 7};
 	uint8_t i, j, k, idx;
 
 	// Insert Costas sync arrays
-	memcpy(output, costas7x7, 7);
-	memcpy(output + 36, costas7x7, 7);
-	memcpy(output + FT8_SYMBOL_COUNT - 7, costas7x7, 7);
+	for(i = 0; i < 7; i++)
+	{
+		output[i] = pgm_read_byte(&costas7x7[i]);
+		output[36 + i] = pgm_read_byte(&costas7x7[i]);
+		output[FT8_SYMBOL_COUNT - 7 + i] = pgm_read_byte(&costas7x7[i]);
+	}
 
 	k = 6;
 	for(j = 0; j < 58; ++j) // 58 data symbols
@@ -1572,7 +1575,7 @@ void JTEncode::ft8_merge_sync_vector(uint8_t* symbols, uint8_t* output)
 			k += 7;
 		}
 		idx = symbols[i] * 4 + symbols[i + 1] * 2 + symbols[i + 2];
-		output[k] = graymap[idx];
+		output[k] = pgm_read_byte(&graymap[idx]);
 	}
 }
 

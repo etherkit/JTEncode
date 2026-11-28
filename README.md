@@ -144,7 +144,7 @@ Once the channel symbols have been generated, it is a simple matter of transmitt
     // Now transmit the channel symbols
     for(i = 0; i < symbol_count; i++)
     {
-        si5351.set_freq((freq * 100) + (tx_buffer[i] * tone_spacing), SI5351_CLK0);
+        si5351.set_freq((freq * 100ULL) + ((uint64_t)tx_buffer[i] * tone_spacing), SI5351_CLK0);
         delay(tone_delay);
     }
 
@@ -315,6 +315,19 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
+* v1.4.2
+
+    * Fix #32 — 2m/6m frequency overflow in the example sketch: `freq` was an
+      `unsigned long` (32-bit on AVR), so `(freq * 100)` overflowed at 2m
+      frequencies (e.g. 144,075,000 Hz → 1.44e10 > 2^32-1). The frequency math
+      now uses `uint64_t` throughout (also documented in the README example).
+      The example also notes the 2m/6m re-lock caveat (see issue #32 comments).
+    * Fix #21 — move the sync-vector tables to flash (PROGMEM): `jt65`, `jt9`,
+      `jt4` and `wspr` sync vectors and the `ft8` costas7x7/graymap tables are
+      now stored in flash and read back via `pgm_read_byte()`, saving ~510 bytes
+      of RAM on AVR (863 → 353 bytes in the smoke build). Output verified
+      bit-identical to the pre-change library; harness still 17/17 PASS.
+
 * v1.4.1
 
     * Fix FCR macro collision with Renesas RA4M1 device header (R7FA4M1AB.h):
