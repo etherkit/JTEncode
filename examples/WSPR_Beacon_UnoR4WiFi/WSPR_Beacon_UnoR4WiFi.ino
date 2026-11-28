@@ -208,7 +208,7 @@ bool connectWiFi()
   {
     Serial.print("Connected, IP: ");
     Serial.println(WiFi.localIP());
-    Serial.print("Signal strength: ");
+    Serial.print("WiFi signal strength: ");
     Serial.print(WiFi.RSSI());
     Serial.println(" dBm");
     return true;
