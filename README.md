@@ -315,6 +315,14 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
+* v1.4.1
+
+    * Fix FCR macro collision with Renesas RA4M1 device header (R7FA4M1AB.h):
+      the dead `#define FCR (rs->fcr)` in src/int.h expanded the `FCR` hardware
+      register name and broke compilation on the Arduino UNO R4 WiFi (and other
+      Renesas targets). The macro was never used (the struct field is accessed
+      directly), so it was removed.
+
 * v1.4.0
 
     * Added test harness (17 checks) covering memory-safety and output-correctness bugs

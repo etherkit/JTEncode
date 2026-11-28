@@ -1,0 +1,2 @@
+# WiFi credentials for the WSPR beacon example — never commit these.
+arduino_secrets.h

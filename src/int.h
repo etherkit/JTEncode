@@ -18,7 +18,6 @@ typedef uint8_t data_t;
 #define INDEX_OF		(rs->index_of)
 #define GENPOLY			(rs->genpoly)
 #define NROOTS			(rs->nroots)
-#define FCR					(rs->fcr)
 #define PRIM				(rs->prim)
 #define IPRIM				(rs->iprim)
 #define PAD					(rs->pad)
