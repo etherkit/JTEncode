@@ -259,6 +259,9 @@ void JTEncode::wspr_encode(const char * call, const char * loc, const int8_t dbm
  *  characters to the method. Each transmitted character can produce up to two
  *  channel symbols, plus the 0xFF terminator.
  *
+ * Note: characters with no entry in the FSQ table are silently dropped
+ * (they produce no channel symbols).
+ *
  */
 void JTEncode::fsq_encode(const char * from_call, const char * message, uint8_t * symbols)
 {
@@ -344,9 +347,12 @@ void JTEncode::fsq_encode(const char * from_call, const char * message, uint8_t 
  * cmd - Directed command
  * message - Null-terminated message string, no greater than 100 chars in length
  * symbols - Array of channel symbols to transmit returned by the method.
- *  Ensure that you pass a uint8_t array of at least 2x (call + message + 5) + 1
+ *  Ensure that you pass a uint8_t array of at least 2x (from_call + to_call + message + 13) + 1
  *  characters to the method. Each transmitted character can produce up to two
  *  channel symbols, plus the 0xFF terminator.
+ *
+ * Note: characters with no entry in the FSQ table are silently dropped
+ * (they produce no channel symbols).
  *
  */
 void JTEncode::fsq_dir_encode(const char * from_call, const char * to_call, const char cmd, const char * message, uint8_t * symbols)
@@ -1636,6 +1642,14 @@ void JTEncode::rs_encode(uint8_t * data, uint8_t * symbols)
   uint8_t b[51];
   uint8_t sym[JT65_ENCODE_COUNT];
   uint8_t i;
+
+  // The RS codec failed to initialize (e.g. allocation failure). Do not
+  // dereference the null codec; emit a deterministic zero table instead.
+  if(rs_inst == NULL)
+  {
+    memset(symbols, 0, JT65_ENCODE_COUNT);
+    return;
+  }
 
   // Reverse data order for the Karn codec.
   for(i = 0; i < 12; i++)

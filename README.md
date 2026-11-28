@@ -255,6 +255,9 @@ Public Methods
  *  characters to the method. Each transmitted character can produce up to two
  *  channel symbols, plus the 0xFF terminator.
  *
+ * Note: characters with no entry in the FSQ table are silently dropped
+ * (they produce no channel symbols).
+ *
  */
 ```
 
@@ -273,6 +276,9 @@ Public Methods
 *  Ensure that you pass a uint8_t array of at least 2x (from_call + to_call + message + 13) + 1
 *  characters to the method. Each transmitted character can produce up to two
 *  channel symbols, plus the 0xFF terminator.
+*
+* Note: characters with no entry in the FSQ table are silently dropped
+* (they produce no channel symbols).
 *
 */
 ```
@@ -319,6 +325,8 @@ Changelog
     * Fix latlon_to_grid() not terminating ret_grid
     * Fix wspr_message_prep(): clamp dbm to [-30, 60] and no longer mutate the caller's buffers
     * Correct FSQ symbols-buffer contract in docs (2 symbols per char + terminator)
+    * Guard rs_encode against a NULL Reed-Solomon codec (allocation failure)
+    * Document that characters with no entry in the FSQ table are silently dropped
     * Correct stale README references (ft8_encode example call, jt4_encode symbol count,
       wspr_encode dbm type)
 
