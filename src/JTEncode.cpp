@@ -32,9 +32,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#if defined(__AVR_ATmega328P__) || defined(__AVR_ATmega168__) || defined(__AVR_ATmega32U4__) || defined(__AVR_ATmega16U4__)
-#include <avr/pgmspace.h>
-#endif
+#include "JTEncode_pgmspace.h"
 
 #include "Arduino.h"
 
@@ -49,7 +47,18 @@ JTEncode::JTEncode(void)
 {
   // Initialize the Reed-Solomon encoder
   rs_inst = (struct rs *)(intptr_t)init_rs_int(6, 0x43, 3, 1, 51, 0);
-  // memset(callsign, 0, 13);
+  memset(callsign, 0, sizeof(callsign));
+  memset(locator, 0, sizeof(locator));
+  power = -1;
+}
+
+JTEncode::~JTEncode()
+{
+  if(rs_inst != NULL)
+  {
+    free_rs_int(rs_inst);
+    rs_inst = NULL;
+  }
 }
 
 /*
@@ -67,7 +76,8 @@ void JTEncode::jt65_encode(const char * msg, uint8_t * symbols)
 {
   char message[14];
   memset(message, 0, 14);
-  strcpy(message, msg);
+  strncpy(message, msg, 13);
+  message[13] = 0;
 
   // Ensure that the message text conforms to standards
   // --------------------------------------------------
@@ -111,7 +121,8 @@ void JTEncode::jt9_encode(const char * msg, uint8_t * symbols)
 {
   char message[14];
   memset(message, 0, 14);
-  strcpy(message, msg);
+  strncpy(message, msg, 13);
+  message[13] = 0;
 
   // Ensure that the message text conforms to standards
   // --------------------------------------------------
@@ -160,7 +171,8 @@ void JTEncode::jt4_encode(const char * msg, uint8_t * symbols)
 {
   char message[14];
   memset(message, 0, 14);
-  strcpy(message, msg);
+  strncpy(message, msg, 13);
+  message[13] = 0;
 
   // Ensure that the message text conforms to standards
   // --------------------------------------------------
@@ -205,8 +217,10 @@ void JTEncode::wspr_encode(const char * call, const char * loc, const int8_t dbm
   char call_[13];
   char loc_[7];
   uint8_t dbm_ = dbm;
-  strcpy(call_, call);
-  strcpy(loc_, loc);
+  memset(call_, 0, sizeof(call_));
+  memset(loc_, 0, sizeof(loc_));
+  strncpy(call_, call, sizeof(call_) - 1);
+  strncpy(loc_, loc, sizeof(loc_) - 1);
 
   // Ensure that the message text conforms to standards
   // --------------------------------------------------
@@ -239,25 +253,30 @@ void JTEncode::wspr_encode(const char * call, const char * loc, const int8_t dbm
  * from_call - Callsign of issuing station (maximum size: 20)
  * message - Null-terminated message string, no greater than 130 chars in length
  * symbols - Array of channel symbols to transmit returned by the method.
- *  Ensure that you pass a uint8_t array of at least the size of the message
- *  plus 5 characters to the method. Terminated in 0xFF.
+ *  Ensure that you pass a uint8_t array of at least 2x (call + message + 5) + 1
+ *  characters to the method. Each transmitted character can produce up to two
+ *  channel symbols, plus the 0xFF terminator.
+ *
+ * Note: characters with no entry in the FSQ table are silently dropped
+ * (they produce no channel symbols).
  *
  */
 void JTEncode::fsq_encode(const char * from_call, const char * message, uint8_t * symbols)
 {
-  char tx_buffer[155];
+  char tx_buffer[160];
   char * tx_message;
   uint16_t symbol_pos = 0;
-  uint8_t i, fch, vcode1, vcode2, tone;
+  uint8_t i, fch, vcode1, vcode2;
   uint8_t cur_tone = 0;
 
   // Clear out the transmit buffer
   // -----------------------------
-  memset(tx_buffer, 0, 155);
+  memset(tx_buffer, 0, sizeof(tx_buffer));
 
   // Create the message to be transmitted
   // ------------------------------------
-  sprintf(tx_buffer, "  \n%s: %s", from_call, message);
+  // Buffer sized for the documented maximum: 20-char call + 130-char message.
+  snprintf(tx_buffer, sizeof(tx_buffer), "  \n%s: %s", from_call, message);
 
   tx_message = tx_buffer;
 
@@ -326,16 +345,20 @@ void JTEncode::fsq_encode(const char * from_call, const char * message, uint8_t 
  * cmd - Directed command
  * message - Null-terminated message string, no greater than 100 chars in length
  * symbols - Array of channel symbols to transmit returned by the method.
- *  Ensure that you pass a uint8_t array of at least the size of the message
- *  plus 5 characters to the method. Terminated in 0xFF.
+ *  Ensure that you pass a uint8_t array of at least 2x (from_call + to_call + message + 13) + 1
+ *  characters to the method. Each transmitted character can produce up to two
+ *  channel symbols, plus the 0xFF terminator.
+ *
+ * Note: characters with no entry in the FSQ table are silently dropped
+ * (they produce no channel symbols).
  *
  */
 void JTEncode::fsq_dir_encode(const char * from_call, const char * to_call, const char cmd, const char * message, uint8_t * symbols)
 {
-  char tx_buffer[155];
+  char tx_buffer[160];
   char * tx_message;
   uint16_t symbol_pos = 0;
-  uint8_t i, fch, vcode1, vcode2, tone, from_call_crc;
+  uint8_t i, fch, vcode1, vcode2, from_call_crc;
   uint8_t cur_tone = 0;
 
   // Generate a CRC on from_call
@@ -344,13 +367,14 @@ void JTEncode::fsq_dir_encode(const char * from_call, const char * to_call, cons
 
   // Clear out the transmit buffer
   // -----------------------------
-  memset(tx_buffer, 0, 155);
+  memset(tx_buffer, 0, sizeof(tx_buffer));
 
   // Create the message to be transmitted
   // We are building a directed message here.
   // FSQ very specifically needs "  \b  " in
   // directed mode to indicate EOT. A single backspace won't do it.
-  sprintf(tx_buffer, "  \n%s:%02x%s%c%s%s", from_call, from_call_crc, to_call, cmd, message, "  \b  ");
+  // Buffer sized for the documented maximum: 20-char calls + 100-char message.
+  snprintf(tx_buffer, sizeof(tx_buffer), "  \n%s:%02x%s%c%s%s", from_call, from_call_crc, to_call, cmd, message, "  \b  ");
 
   tx_message = tx_buffer;
 
@@ -423,11 +447,10 @@ void JTEncode::fsq_dir_encode(const char * from_call, const char * to_call, cons
  */
 void JTEncode::ft8_encode(const char * msg, uint8_t * symbols)
 {
-  uint8_t i;
-
   char message[19];
   memset(message, 0, 19);
-  strcpy(message, msg);
+  strncpy(message, msg, 18);
+  message[18] = 0;
 
   // Bit packing
   // -----------
@@ -497,6 +520,7 @@ void JTEncode::latlon_to_grid(float lat, float lon, char* ret_grid)
   grid[5] = (char)((uint8_t)(lat * 24) + 'a');
 
   strncpy(ret_grid, grid, 6);
+  ret_grid[6] = 0;
 }
 
 /* Private Class Members */
@@ -664,11 +688,22 @@ void JTEncode::ft_message_prep(char * message)
     }
   }
 
-  strcpy(message, temp_msg);
+  strncpy(message, temp_msg, 18);
+		message[18] = 0;
 }
 
 void JTEncode::wspr_message_prep(char * call, char * loc, int8_t dbm)
 {
+  // Work on local copies so the caller's buffers are never modified
+  char call_[13];
+  char loc_[7];
+  memset(call_, 0, sizeof(call_));
+  memset(loc_, 0, sizeof(loc_));
+  strncpy(call_, call, sizeof(call_) - 1);
+  strncpy(loc_, loc, sizeof(loc_) - 1);
+  call = call_;
+  loc = loc_;
+
   // Callsign validation and padding
   // -------------------------------
 	
@@ -687,7 +722,8 @@ void JTEncode::wspr_message_prep(char * call, char * loc, int8_t dbm)
 	}
   call[12] = 0;
 
-  strncpy(callsign, call, 12);
+  memset(callsign, 0, sizeof(callsign));
+  strncpy(callsign, call, sizeof(callsign) - 1);
 
 	// Grid locator validation
   if(strlen(loc) == 4 || strlen(loc) == 6)
@@ -725,13 +761,18 @@ void JTEncode::wspr_message_prep(char * call, char * loc, int8_t dbm)
 		}
 	}
 
-  strncpy(locator, loc, 7);
+  memset(locator, 0, sizeof(locator));
+  strncpy(locator, loc, sizeof(locator) - 1);
 
 	// Power level validation
 	// Only certain increments are allowed
 	if(dbm > 60)
 	{
 		dbm = 60;
+	}
+	if(dbm < -30)
+	{
+		dbm = -30;
 	}
   const uint8_t VALID_DBM_SIZE = 28;
   const int8_t valid_dbm[VALID_DBM_SIZE] =
@@ -872,7 +913,19 @@ void JTEncode::wspr_bit_packing(uint8_t * c)
     memset(base_call, 0, 13);
 		uint32_t init_val = 146;
 		char* bracket_avail = strchr(callsign, (int)'>');
-		int call_len = bracket_avail - callsign - 1;
+		int call_len;
+		if(bracket_avail != NULL)
+		{
+			call_len = (int)(bracket_avail - callsign - 1);
+		}
+		else
+		{
+			// Missing '>' - treat everything after '<' as the base call.
+			call_len = (int)strlen(callsign) - 1;
+		}
+		// Clamp to the base_call buffer and keep nhash_ in bounds
+		if(call_len > 12) call_len = 12;
+		if(call_len < 0) call_len = 0;
 		strncpy(base_call, callsign + 1, call_len);
 		uint32_t hash = nhash_(base_call, &call_len, &init_val);
 		hash &= 32767;
@@ -918,12 +971,13 @@ void JTEncode::wspr_bit_packing(uint8_t * c)
     uint8_t i;
 
 		// Determine prefix or suffix
-		if(callsign[slash_pos + 2] == ' ' || callsign[slash_pos + 2] == 0)
+		if((slash_pos + 2 < (int)sizeof(callsign)) && (callsign[slash_pos + 2] == ' ' || callsign[slash_pos + 2] == 0))
 		{
 			// Single character suffix
 			char base_call[7];
       memset(base_call, 0, 7);
-			strncpy(base_call, callsign, slash_pos);
+			int base_len = slash_pos < 6 ? slash_pos : 6;
+			strncpy(base_call, callsign, base_len);
 			for(i = 0; i < 7; i++)
 			{
 				base_call[i] = toupper(base_call[i]);
@@ -959,12 +1013,13 @@ void JTEncode::wspr_bit_packing(uint8_t * c)
 
 			m = (m * 128) + power + 2 + 64;
 		}
-		else if(callsign[slash_pos + 3] == ' ' || callsign[slash_pos + 3] == 0)
+		else if((slash_pos + 3 < (int)sizeof(callsign)) && (callsign[slash_pos + 3] == ' ' || callsign[slash_pos + 3] == 0))
 		{
 			// Two-digit numerical suffix
 			char base_call[7];
       memset(base_call, 0, 7);
-			strncpy(base_call, callsign, slash_pos);
+			int base_len = slash_pos < 6 ? slash_pos : 6;
+			strncpy(base_call, callsign, base_len);
 			for(i = 0; i < 6; i++)
 			{
 				base_call[i] = toupper(base_call[i]);
@@ -992,19 +1047,16 @@ void JTEncode::wspr_bit_packing(uint8_t * c)
 			// Prefix
 			char prefix[4];
 			char base_call[7];
-      memset(prefix, 0, 4);
       memset(base_call, 0, 7);
-			strncpy(prefix, callsign, slash_pos);
-			strncpy(base_call, callsign + slash_pos + 1, 7);
-
-			if(prefix[2] == ' ' || prefix[2] == 0)
-			{
-				// Right align prefix
-				prefix[3] = 0;
-				prefix[2] = prefix[1];
-				prefix[1] = prefix[0];
-				prefix[0] = ' ';
-			}
+			int prefix_len = slash_pos < 3 ? slash_pos : 3;
+      // Right align the prefix into the 3-character field (pad with spaces)
+      memset(prefix, ' ', 3);
+      for(int k = 0; k < prefix_len; k++)
+      {
+        prefix[3 - prefix_len + k] = callsign[k];
+      }
+      prefix[3] = 0;
+			strncpy(base_call, callsign + slash_pos + 1, 6);
 
 			for(uint8_t i = 0; i < 6; i++)
 			{
@@ -1081,7 +1133,7 @@ void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 	memset(qa, 0, 10);
 	memset(qb, 0, 10);
 
-	uint8_t i, j, x, i0;
+	uint8_t i, j, x, i0 = 0;
 	uint32_t ireg = 0;
 
 	// See if this is a telemetry message
@@ -1120,7 +1172,7 @@ void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 
 		memset(c18, 0, 19);
 		memmove(c18, message, i0 + 1);
-		snprintf(temp_msg, 19, "%*s", 18, c18);
+		snprintf(temp_msg, 19, "%18s", c18);
 
 		// Convert all chars to uppercase
 	    for(i = 0; i < strlen(temp_msg); i++)
@@ -1130,7 +1182,8 @@ void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 	        temp_msg[i] = toupper(temp_msg[i]);
 	      }
 	    }
-		strcpy(message, temp_msg);
+		strncpy(message, temp_msg, 18);
+		message[18] = 0;
 
 
 		uint8_t temp_int;
@@ -1309,13 +1362,15 @@ void JTEncode::jt9_packbits(uint8_t * d, uint8_t * a)
 
   for(i = 0; i < JT9_ENCODE_COUNT; i++)
   {
-    a[i] = (d[k] & 1) << 2;
+    // 69 symbols x 3 bits = 207 bits, but only JT9_BIT_COUNT (206)
+    // bits are available; the final symbol's MSB is zero-padded.
+    if(k < JT9_BIT_COUNT) a[i] = (d[k] & 1) << 2;
     k++;
 
-    a[i] |= ((d[k] & 1) << 1);
+    if(k < JT9_BIT_COUNT) a[i] |= ((d[k] & 1) << 1);
     k++;
 
-    a[i] |= (d[k] & 1);
+    if(k < JT9_BIT_COUNT) a[i] |= (d[k] & 1);
     k++;
   }
 }
@@ -1580,6 +1635,14 @@ void JTEncode::rs_encode(uint8_t * data, uint8_t * symbols)
   uint8_t sym[JT65_ENCODE_COUNT];
   uint8_t i;
 
+  // The RS codec failed to initialize (e.g. allocation failure). Do not
+  // dereference the null codec; emit a deterministic zero table instead.
+  if(rs_inst == NULL)
+  {
+    memset(symbols, 0, JT65_ENCODE_COUNT);
+    return;
+  }
+
   // Reverse data order for the Karn codec.
   for(i = 0; i < 12; i++)
   {
@@ -1608,7 +1671,7 @@ uint8_t JTEncode::crc8(const char * text)
   uint8_t crc = '\0';
   uint8_t ch;
 
-  int i;
+  size_t i;
   for(i = 0; i < strlen(text); i++)
   {
     ch = text[i];

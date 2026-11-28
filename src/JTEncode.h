@@ -32,9 +32,7 @@
 
 #include <stdint.h>
 
-#if defined(__AVR_ATmega328P__) || defined(__AVR_ATmega168__) || defined(__AVR_ATmega32U4__) || defined(__AVR_ATmega16U4__)
-#include <avr/pgmspace.h>
-#endif
+#include "JTEncode_pgmspace.h"
 
 #define JT65_SYMBOL_COUNT                   126
 #define JT9_SYMBOL_COUNT                    85
@@ -218,6 +216,7 @@ class JTEncode
 {
 public:
   JTEncode(void);
+  ~JTEncode();
   void jt65_encode(const char *, uint8_t *);
   void jt9_encode(const char *, uint8_t *);
   void jt4_encode(const char *, uint8_t *);
@@ -258,7 +257,7 @@ private:
   uint8_t crc8(const char *);
   void pad_callsign(char *);
   void * rs_inst;
-  char callsign[12];
+  char callsign[13];
   char locator[7];
   int8_t power;
 };

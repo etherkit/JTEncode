@@ -7,6 +7,7 @@ wspr_encode	KEYWORD2
 ft8_encode	KEYWORD2
 fsq_encode	KEYWORD2
 fsq_dir_encode	KEYWORD2
+latlon_to_grid	KEYWORD2
 
 JT65_SYMBOL_COUNT	LITERAL1
 JT9_SYMBOL_COUNT	LITERAL1

@@ -86,8 +86,10 @@ unsigned long freq;
 char message[] = "N0CALL AA00";
 char call[] = "N0CALL";
 char loc[] = "AA00";
-uint8_t dbm = 27;
-uint8_t tx_buffer[255];
+int8_t dbm = 27;
+// Sized for fsq_dir_encode's documented maximum (2 symbols per char + terminator);
+// also covers jt4_encode (207 symbols) and every other mode.
+uint8_t tx_buffer[320];
 enum mode cur_mode = DEFAULT_MODE;
 uint8_t symbol_count;
 uint16_t tone_delay, tone_spacing;
@@ -125,7 +127,7 @@ void encode()
 void set_tx_buffer()
 {
   // Clear out the transmit buffer
-  memset(tx_buffer, 0, 255);
+  memset(tx_buffer, 0, 320);
 
   // Set the proper frequency and timer CTC depending on mode
   switch(cur_mode)
