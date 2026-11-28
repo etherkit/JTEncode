@@ -315,6 +315,23 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
+* v1.4.1
+
+    * Fix FCR macro collision with Renesas RA4M1 device header (R7FA4M1AB.h):
+      the dead `#define FCR (rs->fcr)` in src/int.h expanded the `FCR` hardware
+      register name and broke compilation on the Arduino UNO R4 WiFi (and other
+      Renesas targets). The macro was never used (the struct field is accessed
+      directly), so it was removed.
+    * Add a sanitized `WSPR_Beacon_UnoR4WiFi` example: a WSPR beacon for the
+      Uno R4 WiFi that transmits every 10 minutes on 30 m. Each transmission
+      picks a random frequency inside the 200 Hz WSPR window (10.1401-10.1403 MHz)
+      via the hardware TRNG, starts 1 second into the even UTC minute, and syncs
+      time over WiFi/NTP. Credentials come from a gitignored `arduino_secrets.h`
+      (never committed).
+    * Add a build-matrix CI workflow that compiles a hardware-independent smoke
+      sketch against the repo library on AVR, ATSAMD, ESP32, ESP8266 and Renesas,
+      verifying the library builds and links on the major Arduino architectures.
+
 * v1.4.0
 
     * Added test harness (17 checks) covering memory-safety and output-correctness bugs
