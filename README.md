@@ -317,6 +317,7 @@ Changelog
 ---------
 * v1.4.0
 
+    * Added test harness (15 checks) covering memory-safety and output-correctness bugs
     * Added ~JTEncode() destructor that frees the Reed-Solomon instance allocated by the constructor
     * Initialize callsign/locator/power fields in the constructor (previously left uninitialized)
     * Fix memory-safety bugs: bounded copies in jt65/jt9/jt4/ft8 message paths, fsq/fsq_dir

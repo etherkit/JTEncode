@@ -26,12 +26,20 @@
   #if __has_include(<pgmspace.h>)
     #include <pgmspace.h>
   #else
-    #define PROGMEM
-    #define pgm_read_byte(x) (*(const uint8_t *)(x))
+    #ifndef PROGMEM
+      #define PROGMEM
+    #endif
+    #ifndef pgm_read_byte
+      #define pgm_read_byte(x) (*(const uint8_t *)(x))
+    #endif
   #endif
 #else
-  #define PROGMEM
-  #define pgm_read_byte(x) (*(const uint8_t *)(x))
+  #ifndef PROGMEM
+    #define PROGMEM
+  #endif
+  #ifndef pgm_read_byte
+    #define pgm_read_byte(x) (*(const uint8_t *)(x))
+  #endif
 #endif
 
 #endif /* JTENCODE_PGMSPACE_H */

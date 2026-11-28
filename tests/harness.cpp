@@ -58,6 +58,37 @@ static int test_fsq_encode_overflow()
   return 0;
 }
 
+static int test_jt4_strcpy_overflow()
+{
+  JTEncode enc;
+  char msg[20];
+  memset(msg, 'A', 19); msg[19] = 0;
+  uint8_t symbols[JT4_SYMBOL_COUNT];
+  enc.jt4_encode(msg, symbols);
+  return 0;
+}
+
+static int test_rs_inst_null_guard()
+{
+  JTEncode enc;
+  enc.free_rs_int(enc.rs_inst);  // free the real codec, then simulate init failure
+  enc.rs_inst = NULL;
+  uint8_t symbols[JT65_SYMBOL_COUNT];
+  memset(symbols, 0xFF, sizeof(symbols));
+  enc.jt65_encode("NT7S", symbols);
+  // The RS guard must emit a deterministic zero table and the encode must
+  // complete; a crash here is caught by the child exit status.
+  if (symbols[0] != 0) {
+    printf("symbols[0] = %u (expected 0)\n", (unsigned)symbols[0]);
+    return 1;
+  }
+  if (symbols[1] != 2) {
+    printf("symbols[1] = %u (expected 2)\n", (unsigned)symbols[1]);
+    return 1;
+  }
+  return 0;
+}
+
 static int test_jt65_strcpy_overflow()
 {
   JTEncode enc;
@@ -264,6 +295,8 @@ int main()
     {"jt9_oob",                      "jt9_packbits reads d[206] out of bounds",               test_jt9_oob},
     {"fsq_encode_overflow",          "fsq_encode sprintf overflows 155-byte buffer",          test_fsq_encode_overflow},
     {"jt65_strcpy_overflow",         "jt65_encode strcpy into 14-byte message buffer",        test_jt65_strcpy_overflow},
+    {"jt4_strcpy_overflow",         "jt4_encode strcpy into 14-byte message buffer",         test_jt4_strcpy_overflow},
+    {"rs_inst_null_guard",          "rs_encode derefs NULL codec when init fails",             test_rs_inst_null_guard},
     {"ft8_strcpy_overflow",          "ft8_encode strcpy into 19-byte message buffer",         test_ft8_strcpy_overflow},
     {"wspr_callsign_strcpy_overflow", "wspr_encode strcpy into 13-byte call_ buffer",         test_wspr_callsign_strcpy_overflow},
     {"wspr_type3_missing_close_bracket", "WSPR Type 3 missing '>' - UB strncpy",               test_wspr_type3_missing_close_bracket},
