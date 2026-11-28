@@ -23,6 +23,24 @@ RAM Usage
 ---------
 Most of the encoding functions need to manipulate multiple arrays of symbols in RAM at the same time, and therefore are quite RAM intensive. Care has been taken to put as much data into program memory as is possible, but the encoding functions still can cause problems with the low RAM microcontrollers such as the ATmegaxx8 series. If you are using these, then please be sure to call them only once when a transmit buffer needs to be created or changed, and call them separately of other subroutine calls. When using other microcontrollers that have more RAM, such as most of the ARM ICs, this won't be as much of a problem. If you see unusual freezes, that almost certainly indicates a RAM shortage.
 
+Message Encoding Path (compact vs full packmsg)
+------------------------------------------------
+The library encodes JT65/JT9/JT4 messages using one of two paths, selected at compile time.
+
+**Compact path (default)** — a simple free-text encoder: the message is uppercased and padded to 13 characters, then encoded as base-42 with the freeform flag set. This is what the library has done historically, and it is small enough to leave plenty of flash on a 32 KB Arduino Uno (~18 KB total for the JT9/JT4 path). It does **not** implement the standard message types (standard callsign/grid, CQ/QRZ/DE prefixes and suffixes, grid/report packing) — everything is transmitted as free text, so decoding tools see the message as free-form.
+
+**Full path** — a faithful C++ port of WSJT-X `packjt.f90` (`packmsg` and helpers): type detection, callsign packing (`CQ`/`QRZ`/`DE` and Swaziland/Guinea workarounds), 339-entry prefix and 12-entry suffix tables, Maidenhead grid and report packing (including the extended `KA`/`LA` report range), free-text fallback, and `entail`. It costs ~7.7 KB of extra flash (~25.8 KB total for JT9/JT4 on a Uno) and ~120 B of extra RAM. Enable it by defining `JTENCODE_FULL_PACKMSG` in the sketch's build flags (see below for the exact options per toolchain).
+
+Note: enabling the full path changes the encoded symbols for standard messages relative to the compact path — the compact path sets the freeform flag unconditionally, so its symbols are not what WSJT-X would transmit. Decoded messages are unaffected by the encoder choice. JT65 uses the same `packmsg` port with the 12-byte `dat` block fed directly to the Reed-Solomon encoder (no `entail`); JT9/JT4 feed it through `entail`.
+
+The macro must be defined at compile time for the library itself — a `#define` in the sketch does **not** propagate to the library's translation units. The cleanest options are:
+
+- **PlatformIO** — `build_flags = -DJTENCODE_FULL_PACKMSG` in `platformio.ini`
+- **arduino-cli** — `--build-property "build.extra_flags=-DJTENCODE_FULL_PACKMSG"`
+- **Arduino IDE** — no built-in build-flag UI; use PlatformIO/arduino-cli, or copy the library into your sketch folder and uncomment the `#define` in `src/JTEncode.cpp`
+
+If the build fails because of the full path, the default compact path is still in use — simply remove the flag.
+
 WSPR Messages
 -------------
 JTEncode includes support for all three WSPR message types. A brief listing of the three types is given below:

@@ -40,6 +40,27 @@
 #define WSPR_SYMBOL_COUNT                   162
 #define FT8_SYMBOL_COUNT                    79
 
+// ---------------------------------------------------------------------------
+// Message encoding path
+// ---------------------------------------------------------------------------
+// By default the library uses the compact free-text message encoder
+// (base-42 with the freeform flag).  This is small enough to leave plenty of
+// flash on a 32 KB Arduino Uno.
+//
+// Defining JTENCODE_FULL_PACKMSG (e.g. in platformio.ini or in the sketch's
+// build flags) selects a faithful C++ port of WSJT-X packjt.f90 — type
+// detection, callsign packing, prefix/suffix handling, Maidenhead grid and
+// report packing, and free-text fallback.  It costs ~7.7 KB of extra flash
+// (~25.8 KB total for JT9/JT4 on a Uno) and ~120 B of extra RAM, so leave
+// it off on tight devices and enable it on devices with plenty of flash
+// (e.g. Uno R4 WiFi, Mega, ESP32).
+//
+// Note: the full path changes the encoded symbols for standard messages
+// (JT9/JT4/JT65) relative to the compact path.  JT65/JT9 decoding is
+// unaffected by the encoder choice, but exact symbol comparisons against
+// the compact encoder will not match.
+// ---------------------------------------------------------------------------
+
 #define JT65_ENCODE_COUNT                   63
 #define JT9_ENCODE_COUNT                    69
 #define FT8_ENCODE_COUNT	                77

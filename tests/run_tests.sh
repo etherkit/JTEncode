@@ -2,6 +2,7 @@
 # Build and run the JTEncode high-priority bug harness.
 # Usage: tests/run_tests.sh
 # Override the Arduino stub location with: STUB=/path/to/stub tests/run_tests.sh
+# Select the full packmsg encoder: JTENCODE_FULL_PACKMSG=1 tests/run_tests.sh
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,17 +19,26 @@ fi
 
 mkdir -p "$BUILD"
 
+EXTRA_FLAGS=""
+EXTRA_SRCS=""
+if [ "${JTENCODE_FULL_PACKMSG:-0}" = "1" ]; then
+  EXTRA_FLAGS="-DJTENCODE_FULL_PACKMSG"
+  EXTRA_SRCS="$REPO/src/upstream_packmsg.cpp"
+fi
+
 # Compile the C sources as C, then link the C++ harness with ASan.
 gcc -std=c11 -O1 -I"$STUB" -I"$REPO/src" -c "$REPO/src/crc14.c" -o "$BUILD/crc14.o"
 gcc -std=c11 -O1 -I"$STUB" -I"$REPO/src" -c "$REPO/src/nhash.c" -o "$BUILD/nhash.o"
 
 g++ -std=c++11 -g -O1 -fsanitize=address \
     -I"$STUB" -I"$REPO/src" \
+    $EXTRA_FLAGS \
     -DREPO_ROOT="\"$REPO\"" \
     "$REPO/tests/harness.cpp" \
     "$REPO/src/JTEncode.cpp" \
     "$REPO/src/init_rs_int.cpp" \
     "$REPO/src/encode_rs_int.cpp" \
+    $EXTRA_SRCS \
     "$BUILD/crc14.o" "$BUILD/nhash.o" \
     -o "$BUILD/harness"
 
