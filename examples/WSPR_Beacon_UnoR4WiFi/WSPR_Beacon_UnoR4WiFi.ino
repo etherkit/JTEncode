@@ -38,9 +38,11 @@
 //   by default; never commit it.
 //
 // Notes:
-//   - The 30 m WSPR dial frequency is 10.1387 MHz; the signal sits ~1.5 kHz
-//     above the dial, so this sketch transmits at 10.1402 MHz (the center of
-//     the 10.1401-10.1403 MHz Tx window).
+//   - The 30 m WSPR dial frequency is 10.1387 MHz; the 200 Hz Tx window is
+//     10.1401-10.1403 MHz (~1.4 kHz above the dial). Each transmit picks a
+//     random frequency inside that window (via the Uno R4 WiFi's hardware
+//     TRNG), per the WSPR spec's "choose a transmission frequency somewhere
+//     in the 200 Hz-wide standard WSPR bands".
 //   - WSPR Type 1 messages encode a 4-character grid locator (the first 4
 //     characters of a 6-character Maidenhead grid).
 //   - A 10-minute interval keeps you well inside the ~20% even-minute
@@ -86,7 +88,11 @@
 #define CALL_SIGN       "N0CALL"  // your callsign (Type 1, no slash/brackets)
 #define GRID_LOCATOR    "AA00"    // 4-char grid; reduce your 6-char grid to its first 4 characters
 #define POWER_DBM       10        // +10 dBm (valid WSPR levels: -30..+60)
-#define FREQ_HZ         10140200ULL // 30 m WSPR, center of the 10.1401-10.1403 MHz window
+// 30 m WSPR Tx window: 10.140100-10.140300 MHz (200 Hz wide, per the WSPR
+// spec — a beacon picks a transmission frequency inside this window).
+// Each transmit picks a random frequency in the window.
+#define WSPR_WINDOW_MIN_HZ  10140100L
+#define WSPR_WINDOW_MAX_HZ  10140300L
 #define TONE_SPACING    146       // ~1.46 Hz per symbol (WSPR)
 #define SYMBOL_DELAY    683       // ms per symbol (WSPR)
 #define TX_INTERVAL     600       // seconds between transmissions (10 minutes)
@@ -113,6 +119,25 @@ bool si5351_ok = false;
 
 // WiFiUDP is declared here and begun in setup()
 WiFiUDP Udp;
+
+// Frequency used for this transmit (picked randomly per transmit)
+long tx_freq = (WSPR_WINDOW_MIN_HZ + WSPR_WINDOW_MAX_HZ) / 2;
+
+// Pick a random frequency inside the 30 m WSPR window (10.1401-10.1403 MHz).
+// The Uno R4 WiFi's core implements random() with the hardware TRNG
+// (SCE_TRNG_SUPPORT), so each call returns a genuinely random value — do NOT
+// seed it with randomSeed(), which would disable the TRNG and fall back to a
+// weak PRNG. random() can return -1 if the TRNG init fails, so fall back to
+// the center of the window in that case.
+void pickTxFrequency()
+{
+  long f = random(WSPR_WINDOW_MIN_HZ, WSPR_WINDOW_MAX_HZ + 1L);
+  if (f < WSPR_WINDOW_MIN_HZ || f > WSPR_WINDOW_MAX_HZ)
+  {
+    f = (WSPR_WINDOW_MIN_HZ + WSPR_WINDOW_MAX_HZ) / 2;
+  }
+  tx_freq = f;
+}
 
 // ---- NTP ---------------------------------------------------------------------
 // Sends an NTP request to pool.ntp.org and waits up to 5 s for a reply.
@@ -243,10 +268,12 @@ void printTime(unsigned long epoch)
 // ---- Transmission -----------------------------------------------------------
 void transmit()
 {
+  pickTxFrequency();
+
   Serial.print("Transmitting WSPR at ");
   printTime(now());
   Serial.print(" (");
-  Serial.print(FREQ_HZ / 1000000.0, 6);
+  Serial.print(tx_freq / 1000000.0, 6);
   Serial.println(" MHz)");
 
   digitalWrite(LED_PIN, HIGH);
@@ -254,7 +281,7 @@ void transmit()
 
   for (uint8_t i = 0; i < SYMBOL_COUNT; i++)
   {
-    si5351.set_freq((uint64_t)FREQ_HZ * 100ULL + (uint64_t)tx_buffer[i] * TONE_SPACING, SI5351_CLK0);
+    si5351.set_freq((uint64_t)tx_freq * 100ULL + (uint64_t)tx_buffer[i] * TONE_SPACING, SI5351_CLK0);
     delay(SYMBOL_DELAY);
   }
 
@@ -283,9 +310,11 @@ void setup()
   Serial.print("Power:    +");
   Serial.print(POWER_DBM);
   Serial.println(" dBm");
-  Serial.print("Freq:     ");
-  Serial.print(FREQ_HZ / 1000000.0, 6);
-  Serial.println(" MHz (30 m)");
+  Serial.print("Window:   ");
+  Serial.print(WSPR_WINDOW_MIN_HZ / 1000000.0, 6);
+  Serial.print("-");
+  Serial.print(WSPR_WINDOW_MAX_HZ / 1000000.0, 6);
+  Serial.println(" MHz (30 m, random per transmit)");
   Serial.print("Interval: ");
   Serial.print(TX_INTERVAL / 60);
   Serial.println(" minutes");
