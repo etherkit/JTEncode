@@ -90,7 +90,7 @@ char call[] = "N0CALL";
 char loc[] = "AA00";
 int8_t dbm = 27;
 // Sized for fsq_dir_encode's documented maximum (2 symbols per char + terminator);
-// also covers jt4_encode (207 symbols) and every other mode.
+// also covers jt4_encode (206 symbols) and every other mode.
 uint8_t tx_buffer[320];
 enum mode cur_mode = DEFAULT_MODE;
 uint8_t symbol_count;

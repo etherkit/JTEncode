@@ -36,7 +36,7 @@
 
 #define JT65_SYMBOL_COUNT                   126
 #define JT9_SYMBOL_COUNT                    85
-#define JT4_SYMBOL_COUNT                    207
+#define JT4_SYMBOL_COUNT                    206
 #define WSPR_SYMBOL_COUNT                   162
 #define FT8_SYMBOL_COUNT                    79
 
@@ -246,7 +246,7 @@ private:
   void ft8_encode(uint8_t*, uint8_t*);
   void jt65_merge_sync_vector(uint8_t *, uint8_t *);
   void jt9_merge_sync_vector(uint8_t *, uint8_t *);
-  void jt4_merge_sync_vector(uint8_t *, uint8_t *);
+  void jt4_merge_sync_vector(const char * message, uint8_t *, uint8_t *);
   void wspr_merge_sync_vector(uint8_t *, uint8_t *);
   void ft8_merge_sync_vector(uint8_t*, uint8_t*);
   void convolve(uint8_t *, uint8_t *, uint8_t, uint8_t);
