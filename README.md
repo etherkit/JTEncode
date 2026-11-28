@@ -237,8 +237,9 @@ Public Methods
  * from_call - Callsign of issuing station (maximum size: 20)
  * message - Null-terminated message string, no greater than 130 chars in length
  * symbols - Array of channel symbols to transmit returned by the method.
- *  Ensure that you pass a uint8_t array of at least the size of the message
- *  plus 5 characters to the method. Terminated in 0xFF.
+ *  Ensure that you pass a uint8_t array of at least 2x (call + message + 5) + 1
+ *  characters to the method. Each transmitted character can produce up to two
+ *  channel symbols, plus the 0xFF terminator.
  *
  */
 ```
@@ -255,8 +256,9 @@ Public Methods
 * cmd - Directed command
 * message - Null-terminated message string, no greater than 100 chars in length
 * symbols - Array of channel symbols to transmit returned by the method.
-*  Ensure that you pass a uint8_t array of at least the size of the message
-*  plus 5 characters to the method. Terminated in 0xFF.
+*  Ensure that you pass a uint8_t array of at least 2x (from_call + to_call + message + 13) + 1
+*  characters to the method. Each transmitted character can produce up to two
+*  channel symbols, plus the 0xFF terminator.
 *
 */
 ```
