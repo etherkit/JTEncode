@@ -324,7 +324,7 @@ Changelog
       snprintf + buffer sized for documented maximum, bounded WSPR Type 2/3 reads, zero-pad the
       207th bit in jt9_packbits, defined fallback for a missing '>' in Type 3 WSPR messages
     * Fix latlon_to_grid() not terminating ret_grid
-    * Fix wspr_message_prep(): clamp dbm to [-30, 60] and no longer mutate the caller's buffers
+    * Fix wspr_message_prep(): clamp dbm to [-30, 60] and no longer mutate the caller's buffers (#35)
     * Correct FSQ symbols-buffer contract in docs (2 symbols per char + terminator)
     * Guard rs_encode against a NULL Reed-Solomon codec (allocation failure)
     * Document that characters with no entry in the FSQ table are silently dropped
@@ -334,15 +334,15 @@ Changelog
       otherwise plain memory
     * Correct stale README references (ft8_encode example call, jt4_encode symbol count,
       wspr_encode dbm type)
-    * Fix WSPR one-character-prefix callsigns (e.g. F/PE0FKO): the prefix is now
+    * Fix WSPR one-character-prefix callsigns (e.g. F/PE0FKO) (#29): the prefix is now
       right-aligned into the 3-character field with the correct number of leading
       spaces, matching the WSJT-X reference (was 1 leading space for 1-char prefixes,
       producing an incorrect hash)
-    * Fix variable-callsign length: callsign member widened from 12 to 13 bytes so a
+    * Fix variable-callsign length (#28): callsign member widened from 12 to 13 bytes so a
       12-character compound callsign is not truncated
-    * Fix FT8 telemetry mode: snprintf "%*s" -> "%18s" (broken on Atmel toolchain),
+    * Fix FT8 telemetry mode (#18): snprintf "%*s" -> "%18s" (broken on Atmel toolchain),
       and i0 is now initialized before use
-    * Fix ESP32 -Werror build failures: removed unused variables (tone, i, k8) and
+    * Fix ESP32 -Werror build failures (#33): removed unused variables (tone, i, k8) and
       initialized i0; crc8 loop variable now size_t (sign-compare)
 
 * v1.3.1
