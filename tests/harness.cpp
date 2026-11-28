@@ -202,7 +202,7 @@ static int test_wspr_callsign_not_terminated()
   uint8_t symbols[WSPR_SYMBOL_COUNT];
   enc.wspr_encode("NT7S", "CN85", 30, symbols);
   bool has_null = false;
-  for (int i = 0; i < 12; i++)
+  for (int i = 0; i < (int)sizeof(enc.callsign); i++)
     if (enc.callsign[i] == 0) has_null = true;
   if (!has_null) {
     printf("callsign has no null terminator\n");
@@ -227,6 +227,38 @@ static int test_fsq_dir_over_long_message()
   memset(msg, 'A', 150); msg[150] = 0;
   uint8_t symbols[600];
   enc.fsq_dir_encode(call, call, '>', msg, symbols);
+  return 0;
+}
+
+static int test_wspr_one_char_prefix()
+{
+  // Golden symbols for F/PE0FKO (1-char prefix) captured from the fixed code.
+  // Reference-verified: m = 37*(37*36+36) + nc('F') = 50631 (not the buggy 49875).
+  static const uint8_t golden[WSPR_SYMBOL_COUNT] = {
+    3,1,2,2,2,2,2,0,3,0,2,2,3,3,3,0,0,2,1,0,0,1,0,3,1,3,1,2,0,2,2,0,2,0,1,0,0,3,0,3,2,0,0,0,2,0,1,0,1,1,2,0,1,1,2,3,0,2,2,3,1,2,1,0,0,0,0,1,1,0,3,0,3,2,3,2,1,0,2,1,0,0,1,0,3,1,2,0,2,1,3,0,3,0,1,0,0,0,1,0,0,0,0,2,1,0,2,1,2,2,3,1,1,0,3,3,2,2,3,3,2,3,2,2,0,1,3,1,2,0,2,2,2,3,2,3,2,0,3,1,0,2,0,0,2,2,2,1,1,0,3,0,1,3,0,2,0,3,3,0,2,0
+  };
+  JTEncode enc;
+  uint8_t symbols[WSPR_SYMBOL_COUNT];
+  enc.wspr_encode("F/PE0FKO", "CN85", 30, symbols);
+  for (int i = 0; i < WSPR_SYMBOL_COUNT; i++) {
+    if (symbols[i] != golden[i]) {
+      printf("symbols[%d] = %d (expected %d)\n", i, (int)symbols[i], (int)golden[i]);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int test_wspr_callsign_13_char()
+{
+  // 12-char callsign must fit the 13-byte member without truncation.
+  JTEncode enc;
+  uint8_t symbols[WSPR_SYMBOL_COUNT];
+  enc.wspr_encode("ABCDEFGHIJKL", "CN85", 30, symbols);
+  if (strcmp(enc.callsign, "ABCDEFGHIJKL") != 0) {
+    printf("callsign = '%s' (expected 'ABCDEFGHIJKL')\n", enc.callsign);
+    return 1;
+  }
   return 0;
 }
 
@@ -306,6 +338,8 @@ int main()
     {"wspr_invalid_power_uninitialized", "wspr_message_prep: uninit for dbm<-30 + wrong rounding", test_wspr_invalid_power_uninitialized},
     {"wspr_callsign_not_terminated", "wspr_encode leaves callsign member unterminated",       test_wspr_callsign_not_terminated},
     {"rs_inst_leak",                 "constructor allocates rs_inst; no destructor frees it", test_rs_inst_leak},
+    {"wspr_one_char_prefix",  "WSPR 1-char prefix right-aligned into 3-char field",  test_wspr_one_char_prefix},
+    {"wspr_callsign_13_char", "WSPR 12-char callsign truncated to 11-char member",  test_wspr_callsign_13_char},
     {"fsq_dir_over_long_message",    "fsq_dir_encode sprintf overflow (bonus, beyond max)",   test_fsq_dir_over_long_message},
   };
 

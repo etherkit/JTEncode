@@ -266,7 +266,7 @@ void JTEncode::fsq_encode(const char * from_call, const char * message, uint8_t 
   char tx_buffer[160];
   char * tx_message;
   uint16_t symbol_pos = 0;
-  uint8_t i, fch, vcode1, vcode2, tone;
+  uint8_t i, fch, vcode1, vcode2;
   uint8_t cur_tone = 0;
 
   // Clear out the transmit buffer
@@ -358,7 +358,7 @@ void JTEncode::fsq_dir_encode(const char * from_call, const char * to_call, cons
   char tx_buffer[160];
   char * tx_message;
   uint16_t symbol_pos = 0;
-  uint8_t i, fch, vcode1, vcode2, tone, from_call_crc;
+  uint8_t i, fch, vcode1, vcode2, from_call_crc;
   uint8_t cur_tone = 0;
 
   // Generate a CRC on from_call
@@ -447,8 +447,6 @@ void JTEncode::fsq_dir_encode(const char * from_call, const char * to_call, cons
  */
 void JTEncode::ft8_encode(const char * msg, uint8_t * symbols)
 {
-  uint8_t i;
-
   char message[19];
   memset(message, 0, 19);
   strncpy(message, msg, 18);
@@ -973,7 +971,7 @@ void JTEncode::wspr_bit_packing(uint8_t * c)
     uint8_t i;
 
 		// Determine prefix or suffix
-		if((slash_pos + 2 < 12) && (callsign[slash_pos + 2] == ' ' || callsign[slash_pos + 2] == 0))
+		if((slash_pos + 2 < (int)sizeof(callsign)) && (callsign[slash_pos + 2] == ' ' || callsign[slash_pos + 2] == 0))
 		{
 			// Single character suffix
 			char base_call[7];
@@ -1015,7 +1013,7 @@ void JTEncode::wspr_bit_packing(uint8_t * c)
 
 			m = (m * 128) + power + 2 + 64;
 		}
-		else if((slash_pos + 3 < 12) && (callsign[slash_pos + 3] == ' ' || callsign[slash_pos + 3] == 0))
+		else if((slash_pos + 3 < (int)sizeof(callsign)) && (callsign[slash_pos + 3] == ' ' || callsign[slash_pos + 3] == 0))
 		{
 			// Two-digit numerical suffix
 			char base_call[7];
@@ -1049,20 +1047,16 @@ void JTEncode::wspr_bit_packing(uint8_t * c)
 			// Prefix
 			char prefix[4];
 			char base_call[7];
-      memset(prefix, 0, 4);
       memset(base_call, 0, 7);
 			int prefix_len = slash_pos < 3 ? slash_pos : 3;
-			strncpy(prefix, callsign, prefix_len);
+      // Right align the prefix into the 3-character field (pad with spaces)
+      memset(prefix, ' ', 3);
+      for(int k = 0; k < prefix_len; k++)
+      {
+        prefix[3 - prefix_len + k] = callsign[k];
+      }
+      prefix[3] = 0;
 			strncpy(base_call, callsign + slash_pos + 1, 6);
-
-			if(prefix[2] == ' ' || prefix[2] == 0)
-			{
-				// Right align prefix
-				prefix[3] = 0;
-				prefix[2] = prefix[1];
-				prefix[1] = prefix[0];
-				prefix[0] = ' ';
-			}
 
 			for(uint8_t i = 0; i < 6; i++)
 			{
@@ -1139,7 +1133,7 @@ void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 	memset(qa, 0, 10);
 	memset(qb, 0, 10);
 
-	uint8_t i, j, x, i0;
+	uint8_t i, j, x, i0 = 0;
 	uint32_t ireg = 0;
 
 	// See if this is a telemetry message
@@ -1178,7 +1172,7 @@ void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 
 		memset(c18, 0, 19);
 		memmove(c18, message, i0 + 1);
-		snprintf(temp_msg, 19, "%*s", 18, c18);
+		snprintf(temp_msg, 19, "%18s", c18);
 
 		// Convert all chars to uppercase
 	    for(i = 0; i < strlen(temp_msg); i++)
@@ -1677,7 +1671,7 @@ uint8_t JTEncode::crc8(const char * text)
   uint8_t crc = '\0';
   uint8_t ch;
 
-  int i;
+  size_t i;
   for(i = 0; i < strlen(text); i++)
   {
     ch = text[i];

@@ -317,7 +317,7 @@ Changelog
 ---------
 * v1.4.0
 
-    * Added test harness (15 checks) covering memory-safety and output-correctness bugs
+    * Added test harness (17 checks) covering memory-safety and output-correctness bugs
     * Added ~JTEncode() destructor that frees the Reed-Solomon instance allocated by the constructor
     * Initialize callsign/locator/power fields in the constructor (previously left uninitialized)
     * Fix memory-safety bugs: bounded copies in jt65/jt9/jt4/ft8 message paths, fsq/fsq_dir
@@ -334,6 +334,16 @@ Changelog
       otherwise plain memory
     * Correct stale README references (ft8_encode example call, jt4_encode symbol count,
       wspr_encode dbm type)
+    * Fix WSPR one-character-prefix callsigns (e.g. F/PE0FKO): the prefix is now
+      right-aligned into the 3-character field with the correct number of leading
+      spaces, matching the WSJT-X reference (was 1 leading space for 1-char prefixes,
+      producing an incorrect hash)
+    * Fix variable-callsign length: callsign member widened from 12 to 13 bytes so a
+      12-character compound callsign is not truncated
+    * Fix FT8 telemetry mode: snprintf "%*s" -> "%18s" (broken on Atmel toolchain),
+      and i0 is now initialized before use
+    * Fix ESP32 -Werror build failures: removed unused variables (tone, i, k8) and
+      initialized i0; crc8 loop variable now size_t (sign-compare)
 
 * v1.3.1
 
