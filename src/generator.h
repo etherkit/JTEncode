@@ -3,9 +3,7 @@
 
 #include <stdint.h>
 
-#if defined(__AVR_ATmega328P__) || defined(__AVR_ATmega168__) || defined(__AVR_ATmega32U4__) || defined(__AVR_ATmega16U4__)
-#include <avr/pgmspace.h>
-#endif
+#include "JTEncode_pgmspace.h"
 
 const uint8_t generator_bits[83][12] PROGMEM =
 {

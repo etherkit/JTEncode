@@ -327,6 +327,10 @@ Changelog
     * Correct FSQ symbols-buffer contract in docs (2 symbols per char + terminator)
     * Guard rs_encode against a NULL Reed-Solomon codec (allocation failure)
     * Document that characters with no entry in the FSQ table are silently dropped
+    * Portable PROGMEM shim: library now builds on all architectures
+      (architectures=*), not just ATmega328P/168/32U4/16U4 — AVR chips keep
+      tables in flash, other cores use their own pgmspace.h when available,
+      otherwise plain memory
     * Correct stale README references (ft8_encode example call, jt4_encode symbol count,
       wspr_encode dbm type)
 
