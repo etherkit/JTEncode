@@ -43,3 +43,15 @@ g++ -std=c++11 -g -O1 -fsanitize=address \
     -o "$BUILD/harness"
 
 "$BUILD/harness"
+
+# Full-path regression test (type detection + dat layout).
+if [ "${JTENCODE_FULL_PACKMSG:-0}" = "1" ]; then
+  echo
+  echo "=== Full packmsg regression test ==="
+  g++ -std=c++11 -O2 -DJTENCODE_FULL_PACKMSG \
+      -I"$STUB" -I"$REPO/src" \
+      "$REPO/tests/test_full_packmsg.cpp" \
+      "$REPO/src/upstream_packmsg.cpp" \
+      -o "$BUILD/test_full_packmsg"
+  "$BUILD/test_full_packmsg"
+fi
