@@ -179,6 +179,125 @@ static int test_ft8_strcpy_overflow()
   return 0;
 }
 
+// FT4 frame structure: 105 symbols, all tones in {0..3}, ramp symbols at
+// index 0 and 104 are tone 0, Costas sync arrays at 1-4 / 34-37 / 67-70 / 100-103.
+static int test_ft4_frame_structure()
+{
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  memset(symbols, 0xFF, sizeof(symbols));
+  enc.ft4_encode("TNX 73 GL", symbols);
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++) {
+    if (symbols[i] > 3) return 1;
+  }
+  if (symbols[0] != 0 || symbols[FT4_SYMBOL_COUNT - 1] != 0) return 1;
+  // Costas 4x4 arrays (0-based indices)
+  const uint8_t s1[4] = {0, 1, 3, 2};
+  const uint8_t s2[4] = {1, 0, 2, 3};
+  const uint8_t s3[4] = {2, 3, 1, 0};
+  const uint8_t s4[4] = {3, 2, 0, 1};
+  if (symbols[1] != s1[0] || symbols[2] != s1[1] || symbols[3] != s1[2] || symbols[4] != s1[3]) return 1;
+  if (symbols[34] != s2[0] || symbols[35] != s2[1] || symbols[36] != s2[2] || symbols[37] != s2[3]) return 1;
+  if (symbols[67] != s3[0] || symbols[68] != s3[1] || symbols[69] != s3[2] || symbols[70] != s3[3]) return 1;
+  if (symbols[100] != s4[0] || symbols[101] != s4[1] || symbols[102] != s4[2] || symbols[103] != s4[3]) return 1;
+  return 0;
+}
+
+// FT4 bit-exact reference output for "TNX 73 GL" (Fortran reference build
+// of WSJT-X genft4, verified bit-exact against the library).
+static int test_ft4_bit_exact()
+{
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("TNX 73 GL", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 1, 0, 3, 3, 1, 1, 2, 3, 3, 0, 3, 2, 3, 3, 2, 3, 1, 2, 3,
+    0, 2, 2, 0, 0, 3, 0, 0, 1, 2, 1, 0, 2, 3, 2, 3, 3, 3, 2, 2, 3, 0, 3, 2,
+    2, 3, 1, 1, 3, 2, 1, 0, 3, 0, 0, 2, 3, 1, 3, 0, 2, 2, 2, 2, 3, 1, 0, 0,
+    2, 2, 3, 0, 1, 2, 0, 2, 0, 0, 0, 0, 1, 1, 0, 0, 3, 2, 2, 0, 2, 1, 1, 1,
+    3, 1, 1, 0, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++) {
+    if (symbols[i] != expected[i]) return 1;
+  }
+  return 0;
+}
+
+// FT8 bit-exact reference output for "TNX 73 GL" (Fortran reference build
+// of WSJT-X genft8, verified bit-exact against the library).
+static int test_ft8_bit_exact()
+{
+  JTEncode enc;
+  uint8_t symbols[FT8_SYMBOL_COUNT];
+  enc.ft8_encode("TNX 73 GL", symbols);
+  static const uint8_t expected[] = {
+    3, 1, 4, 0, 6, 5, 2, 0, 0, 0, 0, 0, 0, 0, 3, 0, 4, 6, 5, 5, 1, 7, 3, 7,
+    4, 1, 3, 7, 5, 0, 0, 0, 1, 2, 4, 6, 3, 1, 4, 0, 6, 5, 2, 3, 4, 6, 2, 1,
+    6, 7, 2, 0, 7, 6, 1, 2, 2, 5, 4, 5, 1, 7, 7, 4, 2, 0, 5, 4, 5, 0, 0, 2,
+    3, 1, 4, 0, 6, 5, 2
+  };
+  for (int i = 0; i < FT8_SYMBOL_COUNT; i++) {
+    if (symbols[i] != expected[i]) return 1;
+  }
+  return 0;
+}
+
+
+// ---------------------------------------------------------------------------
+// FT Type 1/2 full-packmsg tests — only meaningful when JTENCODE_FULL_PACKMSG
+// is defined (the compact path has no Type 1/2 support).
+// ---------------------------------------------------------------------------
+static int test_ft4_type12_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0; // skip: compact path has no Type 1/2 support
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC R FN42", symbols);
+  static const uint8_t expected[] = {
+    0,0,1,3,2,3,3,2,1,1,1,1,3,2,3,1,0,1,2,0,0,0,1,2,3,3,2,3,0,2,3,3,1,2,1,0,2,3,2,2,2,3,3,1,2,3,3,1,0,3,3,1,0,1,3,3,1,3,1,3,1,3,1,1,1,2,1,2,3,1,0,1,2,3,0,0,1,3,0,1,3,2,2,2,1,1,1,1,1,2,2,0,0,1,1,0,2,1,0,1,3,2,0,1,0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft8_type12_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0; // skip
+#else
+  JTEncode enc;
+  uint8_t symbols[FT8_SYMBOL_COUNT];
+  enc.ft8_encode("WA9XYZ KA1ABC R FN42", symbols);
+  static const uint8_t expected[] = {
+    3,1,4,0,6,5,2,7,1,4,0,5,1,6,6,4,1,1,3,7,0,4,3,5,5,1,3,6,0,2,1,5,2,6,6,5,3,1,4,0,6,5,2,0,1,4,7,5,3,0,0,0,2,1,3,2,2,0,2,7,4,2,7,2,6,0,6,3,5,6,0,4,3,1,4,0,6,5,2
+  };
+  for (int i = 0; i < FT8_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_type12_type2_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0; // skip
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("PA3XYZ/P GM4ABC/P R JO22", symbols);
+  static const uint8_t expected[] = {
+    0,0,1,3,2,2,2,2,1,2,0,0,2,1,2,3,1,3,1,2,2,1,1,3,0,2,3,1,3,2,1,0,0,0,1,0,2,3,3,1,0,3,0,3,2,3,2,3,0,0,0,1,2,3,2,3,2,0,0,1,3,2,2,1,3,1,0,2,3,1,0,1,0,3,0,2,1,0,2,3,1,2,1,1,3,1,0,3,1,0,0,0,0,2,0,1,0,3,3,1,3,2,0,1,0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
 static int test_wspr_callsign_strcpy_overflow()
 {
   JTEncode enc;
@@ -403,6 +522,12 @@ int main()
     {"jt4_inverted_sync",            "jt4_encode inverted sync for negative report",          test_jt4_inverted_sync},
     {"rs_inst_null_guard",          "rs_encode derefs NULL codec when init fails",             test_rs_inst_null_guard},
     {"ft8_strcpy_overflow",          "ft8_encode strcpy into 19-byte message buffer",         test_ft8_strcpy_overflow},
+    {"ft8_bit_exact",                 "ft8_encode bit-exact vs WSJT-X reference (TNX 73 GL)",  test_ft8_bit_exact},
+    {"ft8_type12_bit_exact",           "ft8_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft8_type12_bit_exact},
+    {"ft4_type12_bit_exact",           "ft4_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft4_type12_bit_exact},
+    {"ft4_type12_type2_bit_exact",     "ft4_encode Type 2 bit-exact vs WSJT-X reference (PA3XYZ/P GM4ABC/P R JO22)", test_ft4_type12_type2_bit_exact},
+    {"ft4_frame_structure",           "ft4_encode: 105 symbols, tones<=3, ramps+Costas placement", test_ft4_frame_structure},
+    {"ft4_bit_exact",                 "ft4_encode bit-exact vs WSJT-X reference (TNX 73 GL)",  test_ft4_bit_exact},
     {"wspr_callsign_strcpy_overflow", "wspr_encode strcpy into 13-byte call_ buffer",         test_wspr_callsign_strcpy_overflow},
     {"wspr_type3_missing_close_bracket", "WSPR Type 3 missing '>' - UB strncpy",               test_wspr_type3_missing_close_bracket},
     {"wspr_type2_long_prefix",       "WSPR Type 2 >3-char prefix overflows 4-byte prefix",    test_wspr_type2_long_prefix},

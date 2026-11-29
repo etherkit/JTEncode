@@ -26,6 +26,7 @@
 #include <generator.h>
 #include <nhash.h>
 #include "upstream_packmsg.h"
+#include "upstream_pack77.h"
 
 #include <string.h>
 #include <ctype.h>
@@ -446,10 +447,17 @@ void JTEncode::fsq_dir_encode(const char * from_call, const char * to_call, cons
  */
 void JTEncode::ft8_encode(const char * msg, uint8_t * symbols)
 {
+#ifdef JTENCODE_FULL_PACKMSG
+  char message[37];
+  memset(message, 0, 37);
+  strncpy(message, msg, 36);
+  message[36] = 0;
+#else
   char message[19];
   memset(message, 0, 19);
   strncpy(message, msg, 18);
   message[18] = 0;
+#endif
 
   // Bit packing
   // -----------
@@ -465,6 +473,47 @@ void JTEncode::ft8_encode(const char * msg, uint8_t * symbols)
   // Merge with sync vector
   // ----------------------
   ft8_merge_sync_vector(s, symbols);
+}
+
+void JTEncode::ft4_encode(const char * msg, uint8_t * symbols)
+{
+#ifdef JTENCODE_FULL_PACKMSG
+  char message[37];
+  memset(message, 0, 37);
+  strncpy(message, msg, 36);
+  message[36] = 0;
+#else
+  char message[19];
+  memset(message, 0, 19);
+  strncpy(message, msg, 18);
+  message[18] = 0;
+#endif
+
+  // Bit packing (shared with FT8 — same 77-bit message format)
+  // -----------------------------------------------------------
+  uint8_t c[77];
+  memset(c, 0, 77);
+  ft8_bit_packing(message, c);
+
+  // FT4 whitening — XOR the 77-bit payload with the rvec table
+  // (WSJT-X lib/ft4/genft4.f90)
+  // -----------------------------------------------------------
+  static const uint8_t rvec[77] PROGMEM = {
+    0,1,0,0,1,0,1,0,0,1,0,1,1,1,1,0,1,0,0,0,1,0,0,1,1,0,1,1,0, 1,0,0,1,0,1,1,0,0,0,0,1,0,0,0,1,0,1,0,0,1,1,1,1,0,0,1,0,1, 0,1,0,1,0,1,1,0,1,1,1,1,1,0,0,0,1,0,1
+  };
+  for (int i = 0; i < 77; ++i)
+  {
+    c[i] ^= pgm_read_byte(&rvec[i]);
+  }
+
+  // Message Encoding (shared with FT8 — same CRC-14 + LDPC(174,91))
+  // -----------------------------------------------------------
+  uint8_t s[FT4_BIT_COUNT];
+  ft8_encode(c, s);
+
+  // Merge with sync vector
+  // ----------------------
+  ft4_merge_sync_vector(s, symbols);
 }
 
 /*
@@ -1136,6 +1185,13 @@ void JTEncode::wspr_bit_packing(uint8_t * c)
 
 void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 {
+#ifdef JTENCODE_FULL_PACKMSG
+    // Full path — faithful port of WSJT-X pack77 (Type 1/2 standard messages,
+    // 0.5 telemetry, 0.0 free text). Costs ~8 KB extra flash.
+    UpstreamPack77::upstream_pack77(message, codeword);
+    return;
+#endif
+
     // Just encoding type 0 free text and type 0.5 telemetry for now
 
 	// The bit packing algorithm is:
@@ -1440,8 +1496,10 @@ void JTEncode::ft8_encode(uint8_t* codeword, uint8_t* symbols)
 		}
 	}
 
-	ncrc14 = crc_update(&crc_cfg, crc, (unsigned char *)i1_msg_bytes, 12);
-	crc = crc_finalize(&crc_cfg, crc);
+	// Augmented CRC: apply crc_finalize to the update result.
+	// (The previous code passed the init crc to crc_finalize, making the
+	//  finalize call dead code and leaving ncrc14 as the non-augmented CRC.)
+	ncrc14 = crc_finalize(&crc_cfg, crc_update(&crc_cfg, crc, (unsigned char *)i1_msg_bytes, 12));
 
 	for(i = 0; i < 14; ++i)
 	{
@@ -1621,6 +1679,46 @@ void JTEncode::ft8_merge_sync_vector(uint8_t* symbols, uint8_t* output)
 		}
 		idx = symbols[i] * 4 + symbols[i + 1] * 2 + symbols[i + 2];
 		output[k] = pgm_read_byte(&graymap[idx]);
+	}
+}
+
+void JTEncode::ft4_merge_sync_vector(uint8_t* symbols, uint8_t* output)
+{
+	// FT4 frame: r1 + s4 + d29 + s4 + d29 + s4 + d29 + s4 + r1 (105 symbols)
+	// Ramp symbols (tone 0) at the start and end of the frame.
+	static const uint8_t costasA[4] PROGMEM = {0, 1, 3, 2};
+	static const uint8_t costasB[4] PROGMEM = {1, 0, 2, 3};
+	static const uint8_t costasC[4] PROGMEM = {2, 3, 1, 0};
+	static const uint8_t costasD[4] PROGMEM = {3, 2, 0, 1};
+	static const uint8_t graymap[4] PROGMEM = {0, 1, 3, 2};
+	uint8_t i, j, idx;
+
+	// Ramp symbols (tone 0)
+	output[0] = 0;
+	output[FT4_SYMBOL_COUNT - 1] = 0;
+
+	// Costas sync arrays (4 symbols each)
+	for (i = 0; i < 4; ++i)
+	{
+		output[1 + i] = pgm_read_byte(&costasA[i]);
+		output[34 + i] = pgm_read_byte(&costasB[i]);
+		output[67 + i] = pgm_read_byte(&costasC[i]);
+		output[100 + i] = pgm_read_byte(&costasD[i]);
+	}
+
+	// 87 data symbols: 2 bits each, Gray-mapped to tones {0,1,2,3}
+	// bits 00->tone 0, 01->tone 1, 11->tone 2, 10->tone 3
+	for (j = 0; j < 87; ++j)
+	{
+		idx = symbols[2 * j + 1] + 2 * symbols[2 * j];
+		int pos;
+		if (j < 29)
+			pos = 5 + j;
+		else if (j < 58)
+			pos = 38 + (j - 29);
+		else
+			pos = 71 + (j - 58);
+		output[pos] = pgm_read_byte(&graymap[idx]);
 	}
 }
 

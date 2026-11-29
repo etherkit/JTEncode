@@ -23,7 +23,7 @@ EXTRA_FLAGS=""
 EXTRA_SRCS=""
 if [ "${JTENCODE_FULL_PACKMSG:-0}" = "1" ]; then
   EXTRA_FLAGS="-DJTENCODE_FULL_PACKMSG"
-  EXTRA_SRCS="$REPO/src/upstream_packmsg.cpp"
+  EXTRA_SRCS="$REPO/src/upstream_packmsg.cpp $REPO/src/upstream_pack77.cpp"
 fi
 
 # Compile the C sources as C, then link the C++ harness with ASan.

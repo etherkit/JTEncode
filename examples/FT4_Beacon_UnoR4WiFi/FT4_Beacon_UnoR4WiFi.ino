@@ -1,0 +1,429 @@
+// ============================================================================
+// FT4 Beacon for Arduino Uno R4 WiFi
+// ----------------------------------------------------------------------------
+// Sanitized example: transmits a fixed FT4 message on a scheduled UTC
+// interval using the Uno R4 WiFi's ESP32-S3 module for NTP time sync (no
+// GPS needed). Edit the configuration block below with your own callsign,
+// grid, and transmit schedule, and create "arduino_secrets.h" for WiFi
+// credentials (see the note in that block).
+//
+// Hardware:
+//   - Arduino Uno R4 WiFi (Renesas RA4M1 + ESP32-S3 WiFi)
+//   - Si5351A clock generator (Etherkit Si5351A Breakout) wired over I2C
+//   - A 25 MHz crystal (or 27 MHz) on the Si5351
+//
+// Libraries (install via Arduino Library Manager):
+//   - Etherkit Si5351Arduino (si5351.h)
+//   - Etherkit JTEncode (JTEncode.h)
+//
+// Wiring:
+//   Si5351  -> Uno R4 WiFi
+//   VIN     -> 5V (or 3.3V per your Si5351 breakout)
+//   GND     -> GND
+//   SDA     -> A4 (Qwiic SDA)
+//   SCL     -> A5 (Qwiic SCL)
+//   The Si5351 output is fed to your transmitter (e.g. via a buffer/driver).
+//
+// Timing (FT4, per the WSJT-X FT4 specification):
+//   FT4 uses 7.5-second T/R cycles synchronized to UTC. Each transmission
+//   lasts 105 symbols x 48 ms = 5.04 s and starts at the top of a 7.5-second
+//   slot (slots start at :00, :07.5, :15, :22.5, :30, :37.5, :45, :52.5).
+//   This sketch transmits once every TX_INTERVAL seconds, aligned to the
+//   slot grid (TX_INTERVAL must be a multiple of 7.5). Keep the clock within
+//   ~1 s of UTC — NTP re-syncs every 60 s and after any WiFi drop.
+//
+// Message format:
+//   The compact JTEncode path encodes FT8/FT4 messages as type 0 free text
+//   (max 13 characters). With the full packmsg path enabled
+//   (JTENCODE_FULL_PACKMSG — see the README's "Message Encoding Path" section),
+//   standard Type 1/2 messages (callsign, grid, report — e.g. "WA9XYZ KA1ABC
+//   R FN42") are also accepted. The example uses the compact path; to use a
+//   standard message, define JTENCODE_FULL_PACKMSG in the sketch's build flags
+//   and change FREE_TEXT to a standard message.
+//
+// Credentials:
+//   Create a file "arduino_secrets.h" (next to this sketch) with:
+//     #define SECRET_SSID "your-network-ssid"
+//     #define SECRET_PASS "your-network-password"
+//   See arduino_secrets.h.example in this directory. The file is git-ignored
+//   by default; never commit it.
+//
+// Notes:
+//   - The 20 m FT4 dial frequency is 14.074 MHz; the example defaults to
+//     14.075 MHz (adjust BASE_FREQ_HZ to taste — FT4 is usually used in the
+//     14.070-14.100 MHz region).
+//   - FT4 uses 4 tones at 20.83 baud (tones separated by the symbol rate,
+//     12000/576 Hz). The Si5351 output is stepped per symbol.
+//   - The free-text message is encoded once at startup (it is fixed for this
+//     beacon), so encoding cost is paid once, not per transmit.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the Software)
+// to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense,
+// and/or sell copies of the Software, and to permit persons to whom the
+// Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included
+// in all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+// ============================================================================
+
+#include <WiFiS3.h>
+#include <si5351.h>
+#include <JTEncode.h>
+#include "Wire.h"
+
+// Credentials — create "arduino_secrets.h" next to this sketch (see the
+// arduino_secrets.h.example template in this directory). If the file is
+// missing, placeholder credentials are used (the beacon will not connect,
+// but the sketch still compiles).
+#if __has_include("arduino_secrets.h")
+  #include "arduino_secrets.h"
+#else
+  #warning "arduino_secrets.h not found; using placeholder credentials (see arduino_secrets.h.example)"
+  #define SECRET_SSID "your-ssid"
+  #define SECRET_PASS "your-password"
+#endif
+
+// ---- Configuration ------------------------------------------------------------
+// Free-text message (max 13 characters, type 0). Example: "CQ NT7S AA00".
+#define FREE_TEXT       "CQ NT7S AA00"
+// 20 m FT4 dial frequency (adjust as needed).
+#define BASE_FREQ_HZ    14075000UL
+// FT4 tone spacing: tones separated by the symbol rate (12000/576 = 20.833 Hz).
+#define TONE_SPACING    2083        // ~20.83 Hz per symbol (in 0.01 Hz units)
+#define SYMBOL_DELAY    48          // ms per symbol (576 samples @ 12000 S/s)
+// FT4_SYMBOL_COUNT (105) comes from JTEncode.h
+// Seconds between transmissions. Must be a multiple of 7.5 (the FT4 slot
+// size) so the transmit instant lands on a slot boundary. 60 = once a minute.
+#define TX_INTERVAL     60
+#define LED_PIN         LED_BUILTIN
+
+// NTP / time sync
+#define NTP_PACKET_SIZE 48
+#define NTP_PORT        123
+#define SEVENTY_YEARS   2208988800UL  // seconds between 1900-01-01 and 1970-01-01
+#define TIME_REFRESH    60000UL       // re-sync NTP every 60 seconds
+
+// ---- Objects ------------------------------------------------------------------
+Si5351 si5351;
+JTEncode jtencode;
+
+uint8_t tx_buffer[FT4_SYMBOL_COUNT];
+
+// Last good NTP sync (epoch seconds) and the millis() at that moment
+unsigned long last_sync_epoch = 0;
+unsigned long last_sync_millis = 0;
+bool time_valid = false;
+bool si5351_ok = false;
+
+// WiFiUDP is declared here and begun in setup()
+WiFiUDP Udp;
+
+// ---- NTP ----------------------------------------------------------------------
+// Sends an NTP request to pool.ntp.org and waits up to 5 s for a reply.
+// Returns the current epoch seconds, or 0 if the query failed.
+unsigned long getNTPTime()
+{
+  byte packet[NTP_PACKET_SIZE];
+  memset(packet, 0, NTP_PACKET_SIZE);
+  // LI=0, version=3, mode=3 (client)
+  packet[0] = 0b11100011;
+  packet[1] = 0;      // Stratum / type of clock
+  packet[2] = 6;      // Polling interval
+  packet[3] = 0xEC;   // Peer clock precision
+  packet[12] = 49;    // NTP ID: 'P'
+  packet[13] = 0x4E;  // 'N'
+  packet[14] = 49;    // 'P'
+  packet[15] = 52;    // 'R'
+
+  Udp.beginPacket("pool.ntp.org", NTP_PORT);
+  Udp.write(packet, NTP_PACKET_SIZE);
+  Udp.endPacket();
+
+  // Wait for a reply (bounded, so a network hiccup can't hang the beacon)
+  unsigned long deadline = millis() + 5000UL;
+  while (millis() < deadline)
+  {
+    if (Udp.parsePacket())
+    {
+      Udp.read(packet, NTP_PACKET_SIZE);
+      // Timestamp starts at byte 40: highWord << 16 | lowWord
+      unsigned long highWord = word(packet[40], packet[41]);
+      unsigned long lowWord = word(packet[42], packet[43]);
+      unsigned long secsSince1900 = highWord << 16 | lowWord;
+      unsigned long epoch = secsSince1900 - SEVENTY_YEARS;
+      if (epoch > 0)
+      {
+        return epoch;
+      }
+    }
+    delay(100);
+  }
+  return 0;
+}
+
+// Re-sync the local clock from NTP. On failure, leaves the previous
+// (still ticking) clock in place.
+void syncTime()
+{
+  unsigned long t = getNTPTime();
+  if (t > 0)
+  {
+    last_sync_epoch = t;
+    last_sync_millis = millis();
+    time_valid = true;
+  }
+  else
+  {
+    time_valid = false;
+  }
+}
+
+// Current time in epoch seconds (derived from the last good NTP sync).
+unsigned long now()
+{
+  if (!time_valid)
+  {
+    return 0;
+  }
+  return last_sync_epoch + (millis() - last_sync_millis) / 1000UL;
+}
+
+// ---- WiFi ----------------------------------------------------------------------
+bool connectWiFi()
+{
+  Serial.print("Connecting to WiFi: ");
+  Serial.println(SECRET_SSID);
+
+  if (WiFi.status() == WL_NO_MODULE)
+  {
+    Serial.println("WiFi module not detected!");
+    return false;
+  }
+
+  WiFi.begin(SECRET_SSID, SECRET_PASS);
+
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && (millis() - start) < 60000UL)
+  {
+    delay(500);
+  }
+
+  if (WiFi.status() == WL_CONNECTED)
+  {
+    Serial.print("Connected, IP: ");
+    Serial.println(WiFi.localIP());
+    Serial.print("WiFi signal strength: ");
+    Serial.print(WiFi.RSSI());
+    Serial.println(" dBm");
+    return true;
+  }
+
+  Serial.println("WiFi connection failed");
+  return false;
+}
+
+// ---- Time formatting ------------------------------------------------------------
+// Prints "HH:MM:SS" (UTC) for an epoch time.
+void printTime(unsigned long epoch)
+{
+  if (epoch == 0)
+  {
+    Serial.print("--:--:--");
+    return;
+  }
+  unsigned long hh = (epoch % 86400UL) / 3600UL;
+  unsigned long mm = (epoch % 3600UL) / 60UL;
+  unsigned long ss = epoch % 60UL;
+  if (hh < 10) Serial.print('0');
+  Serial.print(hh);
+  Serial.print(':');
+  if (mm < 10) Serial.print('0');
+  Serial.print(mm);
+  Serial.print(':');
+  if (ss < 10) Serial.print('0');
+  Serial.print(ss);
+}
+
+// ---- Transmission ---------------------------------------------------------------
+void transmit()
+{
+  Serial.print("Transmitting FT4 at ");
+  printTime(now());
+  Serial.print(" (");
+  Serial.print(BASE_FREQ_HZ / 1000000.0, 6);
+  Serial.println(" MHz)");
+
+  digitalWrite(LED_PIN, HIGH);
+  si5351.output_enable(SI5351_CLK0, 1);
+
+  for (uint8_t i = 0; i < FT4_SYMBOL_COUNT; i++)
+  {
+    si5351.set_freq((uint64_t)BASE_FREQ_HZ * 100ULL + (uint64_t)tx_buffer[i] * TONE_SPACING, SI5351_CLK0);
+    delay(SYMBOL_DELAY);
+  }
+
+  si5351.output_enable(SI5351_CLK0, 0);
+  digitalWrite(LED_PIN, LOW);
+
+  Serial.print("Done. Packet took ");
+  Serial.print((FT4_SYMBOL_COUNT * SYMBOL_DELAY) / 1000.0, 1);
+  Serial.println(" s");
+}
+
+// ---- Setup -----------------------------------------------------------------------
+void setup()
+{
+  Serial.begin(115200);
+  unsigned long start = millis();
+  while (!Serial && (millis() - start) < 5000UL)
+  {
+    delay(100);
+  }
+
+  Serial.println();
+  Serial.println("=== FT4 Beacon for Uno R4 WiFi ===");
+  Serial.print("Message:  ");
+  Serial.println(FREE_TEXT);
+  Serial.print("Frequency: ");
+  Serial.print(BASE_FREQ_HZ / 1000000.0, 6);
+  Serial.println(" MHz");
+  Serial.print("Interval: ");
+  Serial.print(TX_INTERVAL);
+  Serial.println(" s (aligned to 7.5 s FT4 slots)");
+
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, LOW);
+
+  // Initialize the Si5351 (25 MHz reference crystal, no frequency correction)
+  si5351_ok = si5351.init(SI5351_CRYSTAL_LOAD_8PF, 0, 0);
+  if (!si5351_ok)
+  {
+    Serial.println("WARNING: Si5351 not found on the I2C bus!");
+    Serial.println("Check the Si5351 wiring (SDA/SCL) and that the Si5351 is powered.");
+  }
+  else
+  {
+    si5351.drive_strength(SI5351_CLK0, SI5351_DRIVE_8MA);
+    si5351.output_enable(SI5351_CLK0, 0);
+    Serial.println("Si5351 initialized.");
+  }
+
+  // Encode the FT4 message once (it is fixed for this beacon)
+  jtencode.ft4_encode(FREE_TEXT, tx_buffer);
+  Serial.println("FT4 message encoded.");
+
+  // Begin the UDP socket (once) for the NTP queries
+  Udp.begin(2390);
+
+  // Connect to WiFi (retried in loop() if it drops)
+  connectWiFi();
+}
+
+// ---- Loop -----------------------------------------------------------------------
+void loop()
+{
+  // 0. Ensure the Si5351 is available (retry init every 60 s)
+  if (!si5351_ok)
+  {
+    static unsigned long last_retry = 0;
+    if (millis() - last_retry >= 60000UL)
+    {
+      last_retry = millis();
+      si5351_ok = si5351.init(SI5351_CRYSTAL_LOAD_8PF, 0, 0);
+      if (si5351_ok)
+      {
+        si5351.drive_strength(SI5351_CLK0, SI5351_DRIVE_8MA);
+        si5351.output_enable(SI5351_CLK0, 0);
+        Serial.println("Si5351 initialized on retry.");
+      }
+    }
+  }
+
+  // 1. Ensure WiFi is connected
+  if (WiFi.status() != WL_CONNECTED)
+  {
+    if (!connectWiFi())
+    {
+      Serial.println("Retrying in 30 s...");
+      delay(30000);
+      return;
+    }
+  }
+
+  // 2. Sync the clock (and keep it fresh in the wait loop)
+  syncTime();
+  if (!time_valid)
+  {
+    Serial.println("NTP time sync failed; retrying in 30 s...");
+    delay(30000);
+    return;
+  }
+
+  // 3. Compute the next transmit instant (top of the next TX_INTERVAL slot).
+  //    TX_INTERVAL is a multiple of 7.5, so this lands on a slot boundary.
+  unsigned long next_transmit = (last_sync_epoch / TX_INTERVAL + 1) * TX_INTERVAL;
+
+  Serial.print("Next FT4 slot: ");
+  printTime(next_transmit);
+  Serial.print(" UTC (in ");
+  unsigned long wait = (next_transmit > now()) ? (next_transmit - now()) : 0;
+  if (wait > 3600)
+  {
+    Serial.print(wait / 3600);
+    Serial.print(" h ");
+    Serial.print((wait % 3600) / 60);
+    Serial.print(" min");
+  }
+  else if (wait > 60)
+  {
+    Serial.print(wait / 60);
+    Serial.print(" min");
+  }
+  else
+  {
+    Serial.print(wait);
+    Serial.print(" s");
+  }
+  Serial.println(")");
+
+  // 4. Wait for the slot, re-syncing time every TIME_REFRESH ms
+  for (;;)
+  {
+    if (now() >= next_transmit)
+    {
+      break;
+    }
+    if (millis() - last_sync_millis >= TIME_REFRESH)
+    {
+      syncTime();
+    }
+    if (WiFi.status() != WL_CONNECTED)
+    {
+      // WiFi dropped: reconnect, re-sync, and recompute the slot
+      connectWiFi();
+      syncTime();
+      if (!time_valid)
+      {
+        Serial.println("Time sync lost; retrying in 30 s...");
+        delay(30000);
+        return;
+      }
+      next_transmit = (last_sync_epoch / TX_INTERVAL + 1) * TX_INTERVAL;
+      continue;
+    }
+    delay(100);
+  }
+
+  // 5. Transmit the packet
+  transmit();
+}
