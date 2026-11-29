@@ -25,6 +25,7 @@
 #include <crc14.h>
 #include <generator.h>
 #include <nhash.h>
+#include "upstream_packmsg.h"
 
 #include <string.h>
 #include <ctype.h>
@@ -796,6 +797,14 @@ void JTEncode::wspr_message_prep(char * call, char * loc, int8_t dbm)
 
 void JTEncode::jt65_bit_packing(char * message, uint8_t * c)
 {
+#ifdef JTENCODE_FULL_PACKMSG
+  // Full path — faithful port of WSJT-X packmsg. JT65 uses the 12 6-bit
+  // data bytes directly (no entail — RS encodes dat[0..11]).
+  uint8_t dat[12];
+  int itype = 6;
+  UpstreamPackmsg::upstream_packmsg(message, dat, itype);
+  memcpy(c, dat, 12);
+#else
   uint32_t n1, n2, n3;
 
   // Find the N values
@@ -836,10 +845,20 @@ void JTEncode::jt65_bit_packing(char * message, uint8_t * c)
   c[9] = ((n2 & 0x0003) << 4) + ((n3 >> 12) & 0x000f);
   c[10] = (n3 >> 6) & 0x003f;
   c[11] = n3 & 0x003f;
+#endif
 }
 
 void JTEncode::jt9_bit_packing(char * message, uint8_t * c)
 {
+#ifdef JTENCODE_FULL_PACKMSG
+  // Full path — faithful port of WSJT-X packmsg (type detection, callsign
+  // packing, prefix/suffix handling, grid/report packing, freeform fallback).
+  // Costs ~11 KB extra flash — only enable on devices with plenty of flash.
+  uint8_t dat[12];
+  int itype = 6;
+  UpstreamPackmsg::upstream_packmsg(message, dat, itype);
+  UpstreamPackmsg::upstream_entail(dat, c);
+#else
   uint32_t n1, n2, n3;
 
   // Find the N values
@@ -896,6 +915,7 @@ void JTEncode::jt9_bit_packing(char * message, uint8_t * c)
   c[10] = 0;
   c[11] = 0;
   c[12] = 0;
+#endif
 }
 
 void JTEncode::wspr_bit_packing(uint8_t * c)
