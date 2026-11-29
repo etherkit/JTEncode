@@ -298,6 +298,134 @@ static int test_ft4_type12_type2_bit_exact()
 #endif
 }
 
+// FT4 CQ-prefixed messages — regression tests for the pack77_1 Fortran
+// space-padding fix (CQ special case in split77, CQ/DE/QRZ ok1 override,
+// is_grid4 first-4-char check). All frames verified bit-exact vs the
+// Fortran reference.
+static int test_ft4_cq_prefix_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("CQ NT7S AA00", symbols);
+  static const uint8_t expected[] = {
+    0,0,1,3,2,1,0,3,3,1,1,2,3,3,0,3,1,3,1,0,1,2,1,2,1,1,3,0,2,3,2,1,3,1,1,0,2,3,1,1,1,3,2,2,3,0,3,1,3,1,0,2,3,3,3,3,2,2,3,2,3,3,3,2,2,1,1,2,3,1,0,0,1,1,0,3,1,0,2,1,1,2,3,1,2,0,2,3,1,0,2,1,1,0,0,3,0,0,1,3,3,2,0,1,0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_cq_grid_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("CQ 001 K1ABC CN84", symbols);
+  static const uint8_t expected[] = {
+    0,0,1,3,2,1,0,3,3,1,1,2,3,3,0,3,1,2,2,1,0,2,2,2,1,1,3,1,1,1,3,0,2,2,1,0,2,3,1,0,1,1,3,0,0,0,3,0,0,2,3,3,3,2,2,0,1,3,3,0,2,3,0,3,0,1,1,2,3,1,0,1,1,1,1,2,0,1,1,0,2,2,3,3,2,0,2,0,0,3,2,3,0,0,3,1,3,3,2,2,3,2,0,1,0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_cq_type1_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("CQ 001 WA9XYZ KA1ABC R FN42", symbols);
+  static const uint8_t expected[] = {
+    0,0,1,3,2,1,3,1,3,2,0,2,3,1,2,1,3,2,1,3,1,1,2,2,1,3,3,3,3,0,3,0,3,3,1,0,2,3,3,2,0,3,3,3,3,0,3,3,3,0,3,1,0,3,3,3,0,0,1,3,1,3,1,1,1,3,1,2,3,1,0,0,3,2,1,0,3,3,2,1,0,3,1,0,0,0,1,0,3,0,1,1,0,0,2,1,2,2,2,0,3,2,0,1,0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+// FT4 RRR/RR73/73 report — regression tests for the is_rrr/is_rr73/is_73
+// exact-length guards (previously over-matched "R+"/"RR73"/"73" prefixes).
+static int test_ft4_rrr_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC RRR", symbols);
+  static const uint8_t expected[] = {
+    0,0,1,3,2,3,3,2,1,1,1,1,3,2,3,1,0,1,2,0,0,0,1,2,3,3,2,3,0,2,3,3,1,2,1,0,2,3,0,3,3,0,1,3,3,3,3,1,2,2,0,2,1,0,0,0,3,3,2,2,0,3,0,1,0,3,3,2,3,1,0,3,1,3,3,2,2,1,2,0,3,2,2,1,2,0,3,0,1,0,3,2,0,0,1,3,0,1,1,0,3,2,0,1,0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_rrr_overlength_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  // "RRRM" is not a valid RRR report — the Fortran reference drops the
+  // report and falls back to free text. The pre-fix code treated it as
+  // RRR (strncmp over-match) and produced a Type 1 frame.
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC RRRM", symbols);
+  static const uint8_t expected[] = {
+    0,0,1,3,2,0,3,1,3,2,2,0,3,1,0,3,2,0,3,2,1,0,3,2,2,3,1,2,1,2,0,1,0,0,1,0,2,3,0,1,1,1,1,2,0,0,3,3,3,1,1,1,3,3,2,0,1,3,2,2,2,3,2,0,3,3,3,2,3,1,0,0,0,0,1,1,0,3,1,0,2,2,1,3,3,0,2,2,0,2,3,3,3,3,3,2,0,3,3,1,3,2,0,1,0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_rr73_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC RR73", symbols);
+  static const uint8_t expected[] = {
+    0,0,1,3,2,3,3,2,1,1,1,1,3,2,3,1,0,1,2,0,0,0,1,2,3,3,2,3,0,2,3,3,1,2,1,0,2,3,0,3,3,0,3,0,2,1,3,0,3,3,2,1,3,1,2,3,2,1,1,1,1,3,0,0,2,2,2,2,3,1,0,0,1,2,0,0,0,0,1,0,2,1,3,3,1,2,2,3,3,3,0,0,3,3,0,1,2,1,2,2,3,2,0,1,0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_73_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC 73", symbols);
+  static const uint8_t expected[] = {
+    0,0,1,3,2,3,3,2,1,1,1,1,3,2,3,1,0,1,2,0,0,0,1,2,3,3,2,3,0,2,3,3,1,2,1,0,2,3,0,3,3,0,1,3,2,0,3,1,3,3,2,0,0,3,1,0,3,2,2,2,1,1,3,0,1,2,3,2,3,1,0,0,0,3,3,0,1,0,2,1,2,0,2,3,2,3,1,2,1,3,1,1,3,2,3,2,2,1,1,0,3,2,0,1,0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
 static int test_wspr_callsign_strcpy_overflow()
 {
   JTEncode enc;
@@ -526,6 +654,13 @@ int main()
     {"ft8_type12_bit_exact",           "ft8_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft8_type12_bit_exact},
     {"ft4_type12_bit_exact",           "ft4_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft4_type12_bit_exact},
     {"ft4_type12_type2_bit_exact",     "ft4_encode Type 2 bit-exact vs WSJT-X reference (PA3XYZ/P GM4ABC/P R JO22)", test_ft4_type12_type2_bit_exact},
+    {"ft4_cq_prefix_bit_exact",        "ft4_encode CQ-prefixed Type 1 bit-exact (CQ NT7S AA00)", test_ft4_cq_prefix_bit_exact},
+    {"ft4_cq_grid_bit_exact",          "ft4_encode CQ + grid bit-exact (CQ 001 K1ABC CN84)", test_ft4_cq_grid_bit_exact},
+    {"ft4_cq_type1_bit_exact",         "ft4_encode CQ + Type 1 bit-exact (CQ 001 WA9XYZ KA1ABC R FN42)", test_ft4_cq_type1_bit_exact},
+    {"ft4_rrr_bit_exact",              "ft4_encode RRR report bit-exact (WA9XYZ KA1ABC RRR)", test_ft4_rrr_bit_exact},
+    {"ft4_rrr_overlength_bit_exact",   "ft4_encode over-length RRRM falls back to free text", test_ft4_rrr_overlength_bit_exact},
+    {"ft4_rr73_bit_exact",             "ft4_encode RR73 report bit-exact (WA9XYZ KA1ABC RR73)", test_ft4_rr73_bit_exact},
+    {"ft4_73_bit_exact",               "ft4_encode 73 report bit-exact (WA9XYZ KA1ABC 73)", test_ft4_73_bit_exact},
     {"ft4_frame_structure",           "ft4_encode: 105 symbols, tones<=3, ramps+Costas placement", test_ft4_frame_structure},
     {"ft4_bit_exact",                 "ft4_encode bit-exact vs WSJT-X reference (TNX 73 GL)",  test_ft4_bit_exact},
     {"wspr_callsign_strcpy_overflow", "wspr_encode strcpy into 13-byte call_ buffer",         test_wspr_callsign_strcpy_overflow},
