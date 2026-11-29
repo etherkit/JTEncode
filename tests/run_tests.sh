@@ -6,12 +6,12 @@
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-STUB="${STUB:-/opt/data/profiles/sam-swe/cache/scratch/jt-stub}"
+STUB="${STUB:-$REPO/tests/stub}"
 BUILD="$REPO/tests/build"
 
 if [ ! -f "$STUB/Arduino.h" ]; then
   echo "ERROR: Arduino stub not found at $STUB" >&2
-  echo "The stub must contain Arduino.h and avr/pgmspace.h." >&2
+  echo "The stub must contain Arduino.h (see tests/stub/Arduino.h)." >&2
   echo "Point STUB at a valid stub, e.g.:" >&2
   echo "  STUB=/path/to/stub $0" >&2
   exit 2
