@@ -351,7 +351,7 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
-* Unreleased
+* v1.4.3
 
     * Full packmsg port verified bit-exact against the WSJT-X Fortran
       reference (28/28 messages: `itype`, `dat`, and `entail` all match).
@@ -367,9 +367,6 @@ Changelog
       `k1 < 0 || k2 < 0 || k1*k2 != 0` check. The bundled example builds
       on the Uno (compact, 28.4 KB) and Uno R4 WiFi (compact ~72.2 KB /
       full ~77.3 KB); the Uno full-path build overflows by design.
-
-* v1.4.3
-
     * Fix the JT4 encoder to produce frames that match WSJT-X. The previous
       implementation was wrong in several ways: it used a 207-symbol
       `JT4_SYMBOL_COUNT` (the JT4 frame is 206 symbols), it filled a
