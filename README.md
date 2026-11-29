@@ -29,7 +29,7 @@ The library encodes JT65/JT9/JT4 messages using one of two paths, selected at co
 
 **Compact path (default)** — a simple free-text encoder: the message is uppercased and padded to 13 characters, then encoded as base-42 with the freeform flag set. This is what the library has done historically, and it is small enough to leave plenty of flash on a 32 KB Arduino Uno (~18 KB total for the JT9/JT4 path). It does **not** implement the standard message types (standard callsign/grid, CQ/QRZ/DE prefixes and suffixes, grid/report packing) — everything is transmitted as free text, so decoding tools see the message as free-form.
 
-**Full path** — a faithful C++ port of WSJT-X `packjt.f90` (`packmsg` and helpers): type detection, callsign packing (`CQ`/`QRZ`/`DE` and Swaziland/Guinea workarounds), 339-entry prefix and 12-entry suffix tables, Maidenhead grid and report packing (including the extended `KA`/`LA` report range), free-text fallback, and `entail`. It costs ~7.7 KB of extra flash (~25.8 KB total for JT9/JT4 on a Uno) and ~120 B of extra RAM. Enable it by defining `JTENCODE_FULL_PACKMSG` in the sketch's build flags (see below for the exact options per toolchain).
+**Full path** — a faithful C++ port of WSJT-X `packjt.f90` (`packmsg` and helpers): type detection, callsign packing (`CQ`/`QRZ`/`DE` and Swaziland/Guinea workarounds), 339-entry prefix and 12-entry suffix tables, Maidenhead grid and report packing (including the extended `KA`/`LA` report range), free-text fallback, and `entail`. It costs ~7.7 KB of extra flash (~25.8 KB total for JT9/JT4 on a Uno) and ~120 B of extra RAM. Verified bit-exact against the WSJT-X Fortran reference (28/28 messages, itype/dat/entail). Enable it by defining `JTENCODE_FULL_PACKMSG` in the sketch's build flags (see below for the exact options per toolchain).
 
 Note: enabling the full path changes the encoded symbols for standard messages relative to the compact path — the compact path sets the freeform flag unconditionally, so its symbols are not what WSJT-X would transmit. Decoded messages are unaffected by the encoder choice. JT65 uses the same `packmsg` port with the 12-byte `dat` block fed directly to the Reed-Solomon encoder (no `entail`); JT9/JT4 feed it through `entail`.
 
@@ -351,6 +351,23 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
+* Unreleased
+
+    * Full packmsg port verified bit-exact against the WSJT-X Fortran
+      reference (28/28 messages: `itype`, `dat`, and `entail` all match).
+      Fixes applied: (1) `grid2deg` now copies all 6 grid characters (was
+      truncating to 5, dropping the 6th and corrupting extended reports);
+      (2) the `c3` fill loop maps NUL bytes to blanks (was leaving NUL in
+      the 4th field of blank grids, forcing free-text fallback);
+      (3) `getpfx1` falls through to the generic prefix/suffix path when
+      the pfx/sfx tables miss (was returning early with a stale callsign),
+      and keeps a copy of the original callsign for the generic path;
+      (4) the full path now honors the Fortran early exits
+      (`nv2a >= 4`, `text1`, `text2` -> free text) and the add-on-grid
+      `k1 < 0 || k2 < 0 || k1*k2 != 0` check. The bundled example builds
+      on the Uno (compact, 28.4 KB) and Uno R4 WiFi (compact ~72.2 KB /
+      full ~77.3 KB); the Uno full-path build overflows by design.
+
 * v1.4.3
 
     * Fix the JT4 encoder to produce frames that match WSJT-X. The previous

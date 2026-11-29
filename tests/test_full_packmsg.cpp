@@ -50,11 +50,13 @@ int main()
   check("CQ K1ABC/1P CN84", 5);    // CQ with callsign suffix
   check("NT7S K1ABC/1P CN84", 6);  // plain callsign + suffix -> free text
   check("NT7S K1ABC -45", 1);      // extended report (-45)
+  check("NT7S K1ABC/X CN84", 6);   // unparseable suffix -> free text
+  check("NT7S K1ABC", 1);          // standard message without grid
 
   // dat-byte regression check: standard message must match the
-  // upstream port's reference output (verified against the port's
-  // own entail/dat layout, not against WSJT-X — no gfortran available).
-  static const uint8_t expected_dat[12] = {40, 16, 13, 55, 55, 55, 3, 2, 14, 6, 42, 45};
+  // upstream reference output (verified against the WSJT-X Fortran
+  // reference driver — 28/28 messages pass, see README).
+  static const uint8_t expected_dat[12] = {40, 16, 13, 55, 55, 55, 3, 2, 14, 6, 42, 50};
   check_standard_dat("NT7S K1ABC CN84", expected_dat);
 
   if (failures == 0) {

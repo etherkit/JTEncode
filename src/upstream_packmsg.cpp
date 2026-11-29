@@ -140,8 +140,9 @@ static void fmtmsg(char *msg, int &iz) {
 
 static void grid2deg(const char *grid0, double &dlong, double &dlat) {
   char grid[6] = {' ', ' ', ' ', ' ', ' ', ' '};
-  strncpy(grid, grid0, 5);
-  grid[5] = 0;
+  size_t grid_len = strlen(grid0);
+  if (grid_len > 6) grid_len = 6;
+  memcpy(grid, grid0, grid_len);
   int i = (unsigned char)grid[4];
   if (grid[4] == ' ' || i <= 64 || i >= 128) { grid[4] = 'm'; grid[5] = 'm'; }
   if (grid[0] >= 'a' && grid[0] <= 'z') grid[0] = toupper(grid[0]);
@@ -341,18 +342,21 @@ static void packgrid(const char *grid, uint32_t &ng, bool &text) {
 static void getpfx1(char *callsign, int &k, int &nv2) {
   k = 0;
   nv2 = 1;
-  int iz = (int)strlen(callsign);
-  while (iz > 0 && callsign[iz - 1] == ' ') iz--;
+  char orig[12] = {0};
+  strncpy(orig, callsign, 11);
+  orig[11] = 0;
+
+  int iz = (int)strlen(orig);
+  while (iz > 0 && orig[iz - 1] == ' ') iz--;
   if (iz < 1) iz = 12;
 
   int islash = 0;
-  for (int i = 0; i < iz; i++) if (callsign[i] == '/') { islash = i + 1; break; }  // 1-indexed
-  if (islash > 0 && islash > iz) islash = 0;
+  for (int i = 0; i < iz; i++) if (orig[i] == '/') { islash = i + 1; break; }  // 1-indexed
 
   if (islash > 0 && islash <= iz - 4) {
     // Add-on prefix
     char c[5] = {' ', ' ', ' ', ' ', ' '};
-    strncpy(c, callsign, islash - 1);
+    strncpy(c, orig, islash - 1);
     c[islash - 1] = 0;
     // trim trailing blanks from c
     int cl = len_trim(c);
@@ -365,34 +369,37 @@ static void getpfx1(char *callsign, int &k, int &nv2) {
         if (match) { k = i + 1; nv2 = 2; break; }
       }
     }
-    if (nv2 == 1) {
-      // custom addpfx (k=449) — no custom prefix table here
+    if (nv2 == 2) {
+      // rebuild callsign to the part after the slash
+      memmove(callsign, &orig[islash], iz - islash);
+      callsign[iz - islash] = 0;
+      return;
     }
-    // rebuild callsign to the part after the slash
-    memmove(callsign, &callsign[islash], iz - islash);
-    callsign[iz - islash] = 0;
-    iz = iz - islash;
-    return;
+    // custom addpfx (k=449) — no custom prefix table here; fall through
+    // to the generic path (Fortran: k stays 0, nv2 stays 1).
   } else if (islash > 0 && islash == iz - 1) {
     // Add-on suffix
     char c[4] = {' ', ' ', ' ', ' '};
-    strncpy(c, &callsign[islash], iz - islash);
+    strncpy(c, &orig[islash], iz - islash);
     c[iz - islash] = 0;
     for (int i = 0; i < 12; i++) {
       if ((char)UPF_READ_BYTE(&sfx_table[i]) == c[0]) { k = 400 + i + 1; nv2 = 3; break; }
     }
-    // rebuild callsign to the part before the slash
-    callsign[islash - 1] = 0;
-    return;
+    if (nv2 == 3) {
+      // rebuild callsign to the part before the slash
+      callsign[islash - 1] = 0;
+      return;
+    }
+    // no sfx-table match — fall through to the generic path
   }
 
   if (islash > 0 && k == 0) {
     // prefix/suffix encoded as 1-3 chars
     char lof[5] = {' ', ' ', ' ', ' ', ' '};
-    strncpy(lof, callsign, islash - 1);
+    strncpy(lof, orig, islash - 1);
     lof[islash - 1] = 0;
     char rof[5] = {' ', ' ', ' ', ' ', ' '};
-    strncpy(rof, &callsign[islash], iz - islash);
+    strncpy(rof, &orig[islash], iz - islash);
     rof[iz - islash] = 0;
 
     int llof = len_trim(lof);
@@ -404,7 +411,7 @@ static void getpfx1(char *callsign, int &k, int &nv2) {
       if (llof < 3) issfx = false;
       if (lrof < 3) ispfx = false;
       if (ispfx && issfx) {
-        int i = callsign[islash - 2];
+        int i = orig[islash - 2];
         if (i >= '0' && i <= '9') issfx = false;
         else ispfx = false;
       }
@@ -421,7 +428,7 @@ static void getpfx1(char *callsign, int &k, int &nv2) {
       k = kk;
       nv2 = 4;
       // rebuild callsign to the part after the slash
-      memmove(callsign, &callsign[islash], iz - islash);
+      memmove(callsign, &orig[islash], iz - islash);
       callsign[iz - islash] = 0;
     }
     if (issfx) {
@@ -544,18 +551,22 @@ int upstream_packmsg(const char *msg_in, uint8_t dat[12], int &itype) {
   for (int j = 0; j < 4; j++) c3[j] = ' ';
   c3[4] = 0;
   if (ic >= ib + 1) {
-    for (int j = 0; j < 4 && j < ic - ib; j++) c3[j] = msg[ib + j];
+    for (int j = 0; j < 4 && j < ic - ib; j++) c3[j] = (msg[ib + j] == 0) ? ' ' : msg[ib + j];
   }
   c3[4] = 0;
   if (strncmp(c3, "OOO ", 4) == 0) { memset(c3, ' ', 4); c3[4] = 0; }  // strip OOO flag
   c1[11] = 0; c2[11] = 0; c3[7] = 0;
 
   getpfx1(c1, k1, nv2a);
+  if (nv2a >= 4) goto plain_text;
   packcall(c1, nc1, text1);
+  if (text1) goto plain_text;
   getpfx1(c2, k2, nv2b);
   packcall(c2, nc2, text2);
+  if (text2) goto plain_text;
 
   if (nv2a == 2 || nv2a == 3 || nv2b == 2 || nv2b == 3) {
+    if (k1 < 0 || k2 < 0 || k1 * k2 != 0) goto plain_text;
     if (k2 > 0) k2 = k2 + 450;
     int k = (k1 > k2) ? k1 : k2;
     if (k > 0) {
