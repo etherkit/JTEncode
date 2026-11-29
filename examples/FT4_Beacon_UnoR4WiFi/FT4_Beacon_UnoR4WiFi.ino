@@ -114,7 +114,7 @@ static const char *MSG_NAMES[MSG_COUNT] = {
   "Type 2 /P suffix"
 };
 static const char *MSG_STRINGS[MSG_COUNT] = {
-  "CQ NT7S AA00",              // free text (max 13 chars)
+  "HELLO WORLD",               // free text (max 13 chars)
   "123456789ABCDEF012",        // telemetry (18 hex chars)
   "WA9XYZ KA1ABC R FN42",      // Type 1: standard callsign/grid/report
   "PA3XYZ/P GM4ABC/P R JO22"   // Type 2: /P-style suffixes
@@ -127,7 +127,7 @@ static const char *MSG_NAMES[MSG_COUNT] = {
   "Type 0.5 telemetry"
 };
 static const char *MSG_STRINGS[MSG_COUNT] = {
-  "CQ NT7S AA00",
+  "HELLO WORLD",
   "123456789ABCDEF012"
 };
 #endif
