@@ -428,7 +428,7 @@ void loop()
   //    next slot plus 0.5 s. TX_INTERVAL is a multiple of 15, so this lands
   //    on a slot boundary.
   unsigned long slot_top = (last_sync_epoch / TX_INTERVAL + 1) * TX_INTERVAL;
-  unsigned long next_transmit = slot_top + 0;  // start at the top of the slot
+  unsigned long next_transmit = slot_top + 1;  // 0.5 s into the slot
 
   Serial.print("Next FT8 slot: ");
   printTime(slot_top);
@@ -476,7 +476,7 @@ void loop()
         return;
       }
       slot_top = (last_sync_epoch / TX_INTERVAL + 1) * TX_INTERVAL;
-      next_transmit = slot_top;
+      next_transmit = slot_top + 1;
       continue;
     }
     delay(100);
