@@ -41,7 +41,7 @@ The macro must be defined at compile time for the library itself — a `#define`
 - **arduino-cli** — `--build-property "build.extra_flags=-DJTENCODE_FULL_PACKMSG"`
 - **Arduino IDE** — no built-in build-flag UI; use PlatformIO/arduino-cli, or copy the library into your sketch folder and uncomment the `#define` in `src/JTEncode.cpp`
 
-Note on the bundled example sketch: `FT4_Beacon_UnoR4WiFi` cycles through every encoding type the active path supports — Type 0 free text and Type 0.5 telemetry in the compact path, plus Type 1 (standard callsign/grid/report) and Type 2 (`/P`-style suffixes) with the full path. Each slot transmits the next message in the rotation, so running the beacon exercises every supported encoding. On an Arduino Uno the example still builds only with the compact path — at 28.4 KB it would overflow the 32 KB limit with the full path (~36.3 KB). On the Uno R4 WiFi the example builds with both paths (~77 KB compact / ~81 KB full, both comfortable). Use the compact path on an Uno; enable the full path on devices with more flash.
+Note on the bundled example sketches: `FT4_Beacon_UnoR4WiFi` and `FT8_Beacon_UnoR4WiFi` each cycle through every encoding type the active path supports — Type 0 free text and Type 0.5 telemetry in the compact path, plus Type 1 (standard callsign/grid/report) and Type 2 (`/P`-style suffixes) with the full path. Each slot transmits the next message in the rotation, so running the beacon exercises every supported encoding. Both sketches use the same rotation table and WiFi/NTP time sync; only the modulation parameters differ (FT4: 105 symbols, 4 tones, 48 ms symbols, 7.5 s slots; FT8: 79 symbols, 8 tones, 160 ms symbols, 15 s slots). On an Arduino Uno the example still builds only with the compact path — at 28.4 KB it would overflow the 32 KB limit with the full path (~36.3 KB). On the Uno R4 WiFi the example builds with both paths (~77 KB compact / ~81 KB full, both comfortable). Use the compact path on an Uno; enable the full path on devices with more flash.
 
 If the build fails because of the full path, the default compact path is still in use — simply remove the flag.
 
@@ -394,11 +394,11 @@ Changelog
       packing, and free-text fallback. Verified bit-exact against the WSJT-X Fortran
       reference (FT8 79-symbol and FT4 105-symbol frames). JT65/JT9/JT4 also accept
       standard messages in this build.
-    * Add FT4_Beacon_UnoR4WiFi example sketch (NTP time sync, UTC-aligned slots).
-      The sketch rotates through every encoding type the active path supports —
+    * Add FT4_Beacon_UnoR4WiFi and FT8_Beacon_UnoR4WiFi example sketches (NTP time sync, UTC-aligned slots).
+      Each sketch rotates through every encoding type the active path supports —
       Type 0 free text and Type 0.5 telemetry (compact path), plus Type 1
       (standard callsign/grid/report) and Type 2 (`/P`-style suffixes) with the
-      full path — so running it exercises every supported encoding in turn.
+      full path — so running either beacon exercises every supported encoding in turn.
 
 * v1.4.3
 
