@@ -33,13 +33,20 @@
 //   ~1 s of UTC — NTP re-syncs every 60 s and after any WiFi drop.
 //
 // Message format:
-//   The compact JTEncode path encodes FT8/FT4 messages as type 0 free text
-//   (max 13 characters). With the full packmsg path enabled
-//   (JTENCODE_FULL_PACKMSG — see the README's "Message Encoding Path" section),
-//   standard Type 1/2 messages (callsign, grid, report — e.g. "WA9XYZ KA1ABC
-//   R FN42") are also accepted. The example uses the compact path; to use a
-//   standard message, define JTENCODE_FULL_PACKMSG in the sketch's build flags
-//   and change FREE_TEXT to a standard message.
+//   The sketch transmits a different message on each pass through the schedule,
+//   cycling through the table in the configuration block. This lets you
+//   verify decoding of every encoding type in turn.
+//
+//   Compact path (default): Type 0 free text (max 13 chars) and Type 0.5
+//   telemetry (max 18 hex chars).
+//   Full path (JTENCODE_FULL_PACKMSG — see the README's "Message Encoding
+//   Path" section): additionally Type 1 (standard callsign/grid/report) and
+//   Type 2 (/P-style suffixes) messages.
+//
+//   To use the full path, define JTENCODE_FULL_PACKMSG in the sketch's build
+//   flags (e.g. arduino-cli: --build-property
+//   "build.extra_flags=-DJTENCODE_FULL_PACKMSG"). The sketch automatically
+//   includes the Type 1/2 rows in the table when the macro is defined.
 //
 // Credentials:
 //   Create a file "arduino_secrets.h" (next to this sketch) with:
@@ -54,8 +61,8 @@
 //     14.070-14.100 MHz region).
 //   - FT4 uses 4 tones at 20.83 baud (tones separated by the symbol rate,
 //     12000/576 Hz). The Si5351 output is stepped per symbol.
-//   - The free-text message is encoded once at startup (it is fixed for this
-//     beacon), so encoding cost is paid once, not per transmit.
+//   - The message is encoded once per slot (each message is different in the
+//     rotation), so encoding cost is paid once per transmit, not once per run.
 //
 // Permission is hereby granted, free of charge, to any person obtaining a
 // copy of this software and associated documentation files (the Software)
@@ -94,8 +101,36 @@
 #endif
 
 // ---- Configuration ------------------------------------------------------------
-// Free-text message (max 13 characters, type 0). Example: "CQ NT7S AA00".
-#define FREE_TEXT       "CQ NT7S AA00"
+// Message rotation: the sketch transmits one entry per slot, cycling through
+// the table. All messages are verified bit-exact against the WSJT-X Fortran
+// reference (see the README's "Message Encoding Path" section).
+#if defined(JTENCODE_FULL_PACKMSG)
+// Full path: Type 0 free text, Type 0.5 telemetry, Type 1, Type 2.
+#define MSG_COUNT 4
+static const char *MSG_NAMES[MSG_COUNT] = {
+  "Type 0 free text",
+  "Type 0.5 telemetry",
+  "Type 1 standard",
+  "Type 2 /P suffix"
+};
+static const char *MSG_STRINGS[MSG_COUNT] = {
+  "CQ NT7S AA00",              // free text (max 13 chars)
+  "123456789ABCDEF012",        // telemetry (18 hex chars)
+  "WA9XYZ KA1ABC R FN42",      // Type 1: standard callsign/grid/report
+  "PA3XYZ/P GM4ABC/P R JO22"   // Type 2: /P-style suffixes
+};
+#else
+// Compact path: Type 0 free text and Type 0.5 telemetry only.
+#define MSG_COUNT 2
+static const char *MSG_NAMES[MSG_COUNT] = {
+  "Type 0 free text",
+  "Type 0.5 telemetry"
+};
+static const char *MSG_STRINGS[MSG_COUNT] = {
+  "CQ NT7S AA00",
+  "123456789ABCDEF012"
+};
+#endif
 // 20 m FT4 dial frequency (adjust as needed).
 #define BASE_FREQ_HZ    14075000UL
 // FT4 tone spacing: tones separated by the symbol rate (12000/576 = 20.833 Hz).
@@ -118,6 +153,8 @@ Si5351 si5351;
 JTEncode jtencode;
 
 uint8_t tx_buffer[FT4_SYMBOL_COUNT];
+// Index of the message currently being transmitted (rotates each slot)
+uint8_t current_msg = 0;
 
 // Last good NTP sync (epoch seconds) and the millis() at that moment
 unsigned long last_sync_epoch = 0;
@@ -257,7 +294,11 @@ void printTime(unsigned long epoch)
 // ---- Transmission ---------------------------------------------------------------
 void transmit()
 {
-  Serial.print("Transmitting FT4 at ");
+  Serial.print("Transmitting FT4 (");
+  Serial.print(MSG_NAMES[current_msg]);
+  Serial.print("): ");
+  Serial.print(MSG_STRINGS[current_msg]);
+  Serial.print(" at ");
   printTime(now());
   Serial.print(" (");
   Serial.print(BASE_FREQ_HZ / 1000000.0, 6);
@@ -292,8 +333,16 @@ void setup()
 
   Serial.println();
   Serial.println("=== FT4 Beacon for Uno R4 WiFi ===");
-  Serial.print("Message:  ");
-  Serial.println(FREE_TEXT);
+  Serial.println("Message rotation (one entry per slot):");
+  for (uint8_t i = 0; i < MSG_COUNT; i++)
+  {
+    Serial.print("  [");
+    Serial.print(i);
+    Serial.print("] ");
+    Serial.print(MSG_NAMES[i]);
+    Serial.print(": ");
+    Serial.println(MSG_STRINGS[i]);
+  }
   Serial.print("Frequency: ");
   Serial.print(BASE_FREQ_HZ / 1000000.0, 6);
   Serial.println(" MHz");
@@ -318,9 +367,11 @@ void setup()
     Serial.println("Si5351 initialized.");
   }
 
-  // Encode the FT4 message once (it is fixed for this beacon)
-  jtencode.ft4_encode(FREE_TEXT, tx_buffer);
-  Serial.println("FT4 message encoded.");
+  // Encode the first message in the rotation
+  jtencode.ft4_encode(MSG_STRINGS[current_msg], tx_buffer);
+  Serial.print("FT4 message encoded (");
+  Serial.print(MSG_NAMES[current_msg]);
+  Serial.println(").");
 
   // Begin the UDP socket (once) for the NTP queries
   Udp.begin(2390);
@@ -426,4 +477,14 @@ void loop()
 
   // 5. Transmit the packet
   transmit();
+
+  // 6. Advance to the next message in the rotation and re-encode
+  current_msg = (current_msg + 1) % MSG_COUNT;
+  jtencode.ft4_encode(MSG_STRINGS[current_msg], tx_buffer);
+  Serial.print("Next message: [");
+  Serial.print(current_msg);
+  Serial.print("] ");
+  Serial.print(MSG_NAMES[current_msg]);
+  Serial.print(": ");
+  Serial.println(MSG_STRINGS[current_msg]);
 }
