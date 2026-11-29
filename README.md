@@ -204,6 +204,13 @@ Public Methods
  * symbols - Array of channel symbols to transmit returned by the method.
  *  Ensure that you pass a uint8_t array of at least size JT4_SYMBOL_COUNT to the method.
  *
+ * JT4 transmits a 206-symbol frame: 206 data symbols interleaved with the
+ * 206-bit pseudo-random sync vector from WSJT-X gen4 (sync in the LSB, data
+ * in the MSB, so each symbol is 0-3 for the 4-FSK tones). If the message
+ * contains a negative report (a '-' in the report field — the 9th character
+ * or later — followed by a digit 0-3), the sync vector is inverted, exactly
+ * as WSJT-X does.
+ *
  */
  ```
 
@@ -315,6 +322,31 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
+* v1.4.3
+
+    * Fix the JT4 encoder to produce frames that match WSJT-X. The previous
+      implementation was wrong in several ways: it used a 207-symbol
+      `JT4_SYMBOL_COUNT` (the JT4 frame is 206 symbols), it filled a
+      206-bit buffer and then shifted everything right by one symbol
+      (`memmove` + a hardcoded `s[0] = 0`), it used a truncated 126-entry
+      sync vector (several entries were garbled), and it put the sync in the
+      MSB / data in the LSB.
+    * The sync vector is now the full 207-entry table from WSJT-X `gen4.f90`
+      (`npr`, with an inert leading element), applied as
+      `tone = 2*data + sync` (data MSB, sync LSB), which is the correct
+      4-FSK mapping.
+    * Negative reports now invert the sync vector, matching WSJT-X: when the
+      prepped message has a `-` in the report field followed by a digit
+      `0`-`3`, the sync bits are complemented.
+    * Output is bit-exact against a Python reimplementation of the WSJT-X
+      `gen4`/`encode4` pipeline for positive, negative, and non-report
+      messages (`NT7S`, `G0ABC M0SUP`, `G0ABC M0SUP -05`, `CQ DX`,
+      `AAAAAAA -05`, ...).
+    * Harness now has 20 checks (was 17): JT4 frame length/tone range,
+      bit-exact JT4 reference output, and JT4 inverted-sync coverage.
+    * Fixed the `JT4_SYMBOL_COUNT` doc typo in `jt4_encode` and the example
+      comment (both said 207 symbols).
+
 * v1.4.2
 
     * Fix #32 — 2m/6m frequency overflow in the example sketch: `freq` was an

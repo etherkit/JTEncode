@@ -68,6 +68,76 @@ static int test_jt4_strcpy_overflow()
   return 0;
 }
 
+static int test_jt4_frame_length()
+{
+  // 206-tone frame, all tones in {0..3}; catches uninitialized reads and
+  // wrong symbol-count assumptions.
+  JTEncode enc;
+  uint8_t symbols[JT4_SYMBOL_COUNT];
+  memset(symbols, 0xFF, sizeof(symbols));
+  enc.jt4_encode("NT7S", symbols);
+  for (int i = 0; i < JT4_SYMBOL_COUNT; i++) {
+    if (symbols[i] > 3) return 1;
+  }
+  return 0;
+}
+
+// Bit-exact reference output for "NT7S" (Python reimplementation of the
+// WSJT-X gen4/encode4 algorithm, same 72-bit packing as the library).
+static int test_jt4_bit_exact()
+{
+  JTEncode enc;
+  uint8_t symbols[JT4_SYMBOL_COUNT];
+  enc.jt4_encode("NT7S", symbols);
+  static const uint8_t expected[] = {
+    2, 0, 0, 1, 1, 0, 0, 2, 3, 3, 0, 1, 3, 2, 2, 3,
+    0, 3, 0, 2, 0, 2, 2, 2, 0, 1, 1, 0, 0, 2, 0, 2,
+    0, 0, 0, 0, 2, 0, 0, 1, 2, 1, 1, 0, 1, 3, 2, 3,
+    2, 1, 3, 1, 1, 1, 0, 3, 2, 2, 0, 1, 0, 0, 3, 0,
+    0, 3, 3, 3, 1, 1, 0, 0, 2, 1, 0, 1, 2, 2, 2, 3,
+    3, 1, 3, 2, 1, 1, 2, 2, 3, 2, 0, 2, 1, 1, 2, 1,
+    0, 1, 2, 1, 0, 3, 2, 1, 3, 1, 3, 1, 2, 3, 0, 1,
+    2, 3, 1, 2, 3, 0, 3, 2, 1, 3, 1, 0, 0, 3, 0, 1,
+    3, 0, 1, 3, 3, 1, 2, 2, 0, 0, 3, 3, 2, 3, 1, 0,
+    0, 0, 3, 3, 1, 2, 1, 3, 1, 0, 3, 3, 3, 0, 2, 3,
+    2, 2, 2, 1, 3, 2, 1, 1, 0, 0, 1, 2, 2, 2, 3, 1,
+    1, 1, 3, 3, 2, 0, 3, 1, 2, 0, 2, 2, 1, 1, 2, 0,
+    2, 3, 2, 1, 1, 0, 3, 1, 3, 1, 2, 3, 0, 1,
+  };
+  for (int i = 0; i < JT4_SYMBOL_COUNT; i++) {
+    if (symbols[i] != expected[i]) return 1;
+  }
+  return 0;
+}
+
+// Negative-report message must trigger the inverted sync (WSJT-X gen4).
+// Bit-exact reference for "AAAAAAA -05".
+static int test_jt4_inverted_sync()
+{
+  JTEncode enc;
+  uint8_t symbols[JT4_SYMBOL_COUNT];
+  enc.jt4_encode("AAAAAAA -05", symbols);
+  static const uint8_t expected[] = {
+    1, 1, 1, 2, 0, 3, 3, 1, 0, 0, 1, 0, 0, 3, 3, 0,
+    1, 2, 3, 3, 3, 1, 1, 3, 1, 2, 2, 1, 3, 1, 3, 1,
+    3, 3, 3, 1, 1, 3, 1, 0, 1, 0, 0, 3, 0, 2, 1, 0,
+    3, 0, 2, 0, 0, 0, 1, 2, 1, 1, 1, 2, 3, 1, 2, 1,
+    1, 2, 2, 2, 2, 2, 1, 3, 3, 0, 3, 0, 3, 3, 1, 0,
+    2, 0, 0, 3, 2, 0, 1, 3, 2, 1, 1, 3, 0, 2, 1, 0,
+    3, 2, 3, 2, 1, 0, 3, 2, 2, 2, 2, 2, 3, 0, 3, 0,
+    3, 0, 2, 3, 0, 3, 0, 1, 0, 2, 2, 3, 3, 0, 1, 0,
+    0, 3, 0, 2, 0, 2, 1, 3, 3, 1, 2, 2, 3, 0, 2, 1,
+    3, 3, 0, 0, 0, 3, 2, 2, 2, 3, 0, 0, 0, 1, 3, 0,
+    3, 1, 1, 0, 0, 3, 2, 2, 3, 3, 2, 3, 1, 1, 0, 0,
+    2, 2, 0, 2, 1, 1, 0, 0, 1, 1, 1, 1, 0, 2, 3, 1,
+    1, 0, 3, 2, 0, 3, 2, 2, 2, 2, 1, 0, 1, 0,
+  };
+  for (int i = 0; i < JT4_SYMBOL_COUNT; i++) {
+    if (symbols[i] != expected[i]) return 1;
+  }
+  return 0;
+}
+
 static int test_rs_inst_null_guard()
 {
   JTEncode enc;
@@ -328,6 +398,9 @@ int main()
     {"fsq_encode_overflow",          "fsq_encode sprintf overflows 155-byte buffer",          test_fsq_encode_overflow},
     {"jt65_strcpy_overflow",         "jt65_encode strcpy into 14-byte message buffer",        test_jt65_strcpy_overflow},
     {"jt4_strcpy_overflow",         "jt4_encode strcpy into 14-byte message buffer",         test_jt4_strcpy_overflow},
+    {"jt4_frame_length",             "jt4_encode writes 206 tones, all in {0..3}",             test_jt4_frame_length},
+    {"jt4_bit_exact",                "jt4_encode bit-exact vs WSJT-X reference (NT7S)",        test_jt4_bit_exact},
+    {"jt4_inverted_sync",            "jt4_encode inverted sync for negative report",          test_jt4_inverted_sync},
     {"rs_inst_null_guard",          "rs_encode derefs NULL codec when init fails",             test_rs_inst_null_guard},
     {"ft8_strcpy_overflow",          "ft8_encode strcpy into 19-byte message buffer",         test_ft8_strcpy_overflow},
     {"wspr_callsign_strcpy_overflow", "wspr_encode strcpy into 13-byte call_ buffer",         test_wspr_callsign_strcpy_overflow},

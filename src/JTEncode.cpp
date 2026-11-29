@@ -164,7 +164,7 @@ void JTEncode::jt9_encode(const char * msg, uint8_t * symbols)
  *
  * message - Plaintext Type 6 message.
  * symbols - Array of channel symbols to transmit returned by the method.
- *  Ensure that you pass a uint8_t array of at least size JT9_SYMBOL_COUNT to the method.
+ *  Ensure that you pass a uint8_t array of at least size JT4_SYMBOL_COUNT to the method.
  *
  */
 void JTEncode::jt4_encode(const char * msg, uint8_t * symbols)
@@ -185,18 +185,16 @@ void JTEncode::jt4_encode(const char * msg, uint8_t * symbols)
 
   // Convolutional Encoding
   // ---------------------
-  uint8_t s[JT4_SYMBOL_COUNT];
+  uint8_t s[JT4_BIT_COUNT];
   convolve(c, s, 13, JT4_BIT_COUNT);
 
   // Interleaving
   // ------------
   jt9_interleave(s);
-  memmove(s + 1, s, JT4_BIT_COUNT);
-  s[0] = 0; // Append a 0 bit to start of sequence
 
-  // Merge with sync vector
-  // ----------------------
-  jt4_merge_sync_vector(s, symbols);
+  // Merge with sync vector (with inverted sync for negative reports)
+  // ---------------------------------------------------------------
+  jt4_merge_sync_vector(message, s, symbols);
 }
 
 /*
@@ -1511,25 +1509,52 @@ void JTEncode::jt9_merge_sync_vector(uint8_t * g, uint8_t * symbols)
   }
 }
 
-void JTEncode::jt4_merge_sync_vector(uint8_t * g, uint8_t * symbols)
+void JTEncode::jt4_merge_sync_vector(const char * message, uint8_t * g, uint8_t * symbols)
 {
-  uint8_t i;
-  static const uint8_t sync_vector[JT4_SYMBOL_COUNT] PROGMEM =
-	{0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0,
-   0, 0, 0, 0, 1, 1, 0, 0, 0 ,0 ,0 ,0 ,0 ,0 ,0 ,0 ,0 ,0 ,1 ,0 ,1 ,1,
-   0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0,
-   1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 1, 1, 1, 0, 1, 1, 0,
-   0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0,
-   1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1,
-   1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1,
-   0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1,
-   1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 1,
-   0, 1, 1, 1, 1, 0, 1, 0, 1};
+  // 207-entry sync vector (WSJT-X gen4: npr(2:) is the 206-bit stream used
+  // for symbols 0..205; npr(1) is inert and kept as a leading element).
+  static const uint8_t sync_vector[JT4_SYMBOL_COUNT + 1] PROGMEM =
+	{	0, 0, 0, 0, 1, 1, 0, 0,
+	0, 1, 1, 0, 1, 1, 0, 0,
+	1, 0, 1, 0, 0, 0, 0, 0,
+	0, 0, 1, 1, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0,
+	1, 0, 1, 1, 0, 1, 1, 0,
+	1, 0, 1, 1, 1, 1, 1, 0,
+	1, 0, 0, 0, 1, 0, 0, 1,
+	0, 0, 1, 1, 1, 1, 1, 0,
+	0, 0, 1, 0, 1, 0, 0, 0,
+	1, 1, 1, 1, 0, 1, 1, 0,
+	0, 1, 0, 0, 0, 1, 1, 0,
+	1, 0, 1, 0, 1, 0, 1, 0,
+	1, 1, 1, 1, 1, 0, 1, 0,
+	1, 0, 1, 1, 0, 1, 0, 1,
+	0, 1, 1, 1, 0, 0, 1, 0,
+	1, 1, 0, 1, 1, 1, 1, 0,
+	0, 0, 0, 1, 1, 0, 1, 1,
+	0, 0, 0, 1, 1, 1, 0, 1,
+	1, 1, 0, 1, 1, 1, 0, 0,
+	1, 0, 0, 0, 1, 1, 0, 1,
+	1, 0, 0, 1, 0, 0, 0, 1,
+	1, 1, 1, 1, 1, 0, 0, 1,
+	1, 0, 0, 0, 0, 1, 1, 0,
+	0, 0, 1, 0, 1, 1, 0, 1,
+	1, 1, 1, 0, 1, 0, 1,};
 
-	for(i = 0; i < JT4_SYMBOL_COUNT; i++)
-	{
-		symbols[i] = pgm_read_byte(&sync_vector[i]) + (2 * g[i]);
-	}
+  // Inverted sync for negative-report messages (WSJT-X gen4): a '-' at
+  // 0-indexed position >= 8 (1-indexed >= 9, i.e. in the report field)
+  // followed by one of '0'..'3' (the first digit of reports -01..-30).
+  const char * dash = strchr(message, '-');
+  int i1 = (dash == NULL) ? -1 : (int)(dash - message);
+  bool invert = (i1 >= 8) && (i1 + 1 < 13) && (message[i1 + 1] >= '0' && message[i1 + 1] <= '3');
+
+  uint8_t i;
+  for(i = 0; i < JT4_BIT_COUNT; i++)
+  {
+    uint8_t sync = pgm_read_byte(&sync_vector[i + 1]);
+    if(invert) sync = (uint8_t)(1 - sync);
+    symbols[i] = (uint8_t)(sync + 2 * g[i]);
+  }
 }
 
 void JTEncode::wspr_merge_sync_vector(uint8_t * g, uint8_t * symbols)
