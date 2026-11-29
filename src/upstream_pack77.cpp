@@ -45,8 +45,9 @@ static int len_trim(const char *s, int max = 37) {
 }
 
 static bool is_grid4(const char *grid4) {
-  int n = len_trim(grid4, 13);
-  if (n != 4) return false;
+  // Fortran: is_grid4(w(nwords)(1:4)) — the first 4 chars must be exactly
+  // 4 chars (no trailing spaces) and valid grid4. The library word is
+  // NUL-terminated, so check the first 4 chars directly.
   if (grid4[0] < 'A' || grid4[0] > 'R') return false;
   if (grid4[1] < 'A' || grid4[1] > 'R') return false;
   if (grid4[2] < '0' || grid4[2] > '9') return false;
@@ -196,7 +197,10 @@ static void split77(const char *msg_in, int &nwords, int nw[19], char w[19][13])
   if (nwords >= 3) {
     char bcall_1[7];
     bool ok1 = chkcall_impl(w[2], bcall_1);  // w(3) in Fortran 1-based indexing
-    if (ok1 && w[0][0] == 'C' && w[0][1] == 'Q' && w[0][2] == ' ') {
+    // Fortran: w(1)(1:3).eq.'CQ ' — the word is "CQ" (2 chars) and the
+    // first 3 chars are "CQ " (padding). The library word is
+    // NUL-terminated, so check the first 2 chars and the trimmed length.
+    if (ok1 && nw[0] == 2 && w[0][0] == 'C' && w[0][1] == 'Q') {
       // w(1) = "CQ_" + w(2)(1:10)
       char cq[13];
       memset(cq, ' ', sizeof(cq));
@@ -357,10 +361,15 @@ static int pack77_1(int nwords, int nw[19], char w[19][13], int &i3, int &n3, ui
   bool ok2 = chkcall_impl(w[1], bcall_2);
 
   // CQ/DE/QRZ prefixes are forced to ok1
-  if (strncmp(w[0], "DE ", 3) == 0 || strncmp(w[0], "CQ_", 3) == 0 ||
-      strncmp(w[0], "CQ ", 3) == 0 || strncmp(w[0], "QRZ ", 4) == 0) {
-    ok1 = true;
-  }
+  // (Fortran pads w(1) with spaces, so w(1)(1:3).eq.'CQ ' matches a
+  // bare "CQ". The library word is NUL-terminated, so compare the
+  // trimmed word: "DE" (2 chars), "CQ" (2 chars), "CQ_" + ... (3+ chars),
+  // or "QRZ" (3 chars).)
+  int nw0 = nw[0];
+  if (nw0 == 2 && strncmp(w[0], "DE", 2) == 0) ok1 = true;
+  if (nw0 == 2 && strncmp(w[0], "CQ", 2) == 0) ok1 = true;
+  if (nw0 >= 3 && strncmp(w[0], "CQ_", 3) == 0) ok1 = true;
+  if (nw0 == 3 && strncmp(w[0], "QRZ", 3) == 0) ok1 = true;
   if (w[0][0] == '<' && (int)(strchr(w[0], '>') - w[0]) >= 5) ok1 = true;
   if (w[1][0] == '<' && (int)(strchr(w[1], '>') - w[1]) >= 5) ok2 = true;
 
@@ -383,9 +392,10 @@ static int pack77_1(int nwords, int nw[19], char w[19][13], int &i3, int &n3, ui
     bool is_grid4_last = is_grid4(wlast);
     bool is_report_plus = (c1 == '+' || c1 == '-');
     bool is_report_rplus = (strncmp(wlast, "R+", 2) == 0 || strncmp(wlast, "R-", 2) == 0);
-    bool is_rrr = (strncmp(wlast, "RRR", 3) == 0);
-    bool is_rr73 = (strncmp(wlast, "RR73", 4) == 0);
-    bool is_73 = (strncmp(wlast, "73", 2) == 0);
+    int wlast_n = len_trim(wlast, 13);
+    bool is_rrr = (wlast_n == 3 && strncmp(wlast, "RRR", 3) == 0);
+    bool is_rr73 = (wlast_n == 4 && strncmp(wlast, "RR73", 4) == 0);
+    bool is_73 = (wlast_n == 2 && strncmp(wlast, "73", 2) == 0);
 
     if (!is_grid4_last && !is_report_plus && !is_report_rplus &&
         !is_rrr && !is_rr73 && !is_73) {
