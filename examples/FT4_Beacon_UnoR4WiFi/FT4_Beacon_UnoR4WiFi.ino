@@ -59,9 +59,11 @@
 //   by default; never commit it.
 //
 // Notes:
-//   - The 20 m FT4 dial frequency is 14.074 MHz; the example defaults to
-//     14.075 MHz (adjust BASE_FREQ_HZ to taste — FT4 is usually used in the
-//     14.070-14.100 MHz region).
+//   - The 20 m FT4 dial frequency is 14.080 MHz (the standard WSJT-X
+//     allocation for FT4 on 20 m). A receiver tuned to that dial
+//     frequency in USB passes tones above it, so the sketch transmits
+//     at 14.0815 MHz (dial + 1.5 kHz). Adjust BASE_FREQ_HZ if you want
+//     a different audio offset or a different dial frequency.
 //   - FT4 uses 4 tones at 20.83 baud (tones separated by the symbol rate,
 //     12000/576 Hz). The Si5351 output is stepped per symbol.
 //   - The message is encoded once per slot (each message is different in the
@@ -135,8 +137,8 @@ static const char *MSG_STRINGS[MSG_COUNT] = {
   "123456789ABCDEF012"
 };
 #endif
-// 20 m FT4 dial frequency (adjust as needed).
-#define BASE_FREQ_HZ    14075000UL
+// 20 m FT4 dial frequency + 1.5 kHz audio offset (standard dial 14.080 MHz).
+#define BASE_FREQ_HZ    14081500UL
 // FT4 tone spacing: tones separated by the symbol rate (12000/576 = 20.833 Hz).
 #define TONE_SPACING    2083        // ~20.83 Hz per symbol (in 0.01 Hz units)
 #define SYMBOL_DELAY    48          // ms per symbol (576 samples @ 12000 S/s)
