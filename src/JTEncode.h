@@ -39,6 +39,7 @@
 #define JT4_SYMBOL_COUNT                    206
 #define WSPR_SYMBOL_COUNT                   162
 #define FT8_SYMBOL_COUNT                    79
+#define FT4_SYMBOL_COUNT                    105
 
 // ---------------------------------------------------------------------------
 // Message encoding path
@@ -69,6 +70,7 @@
 #define JT4_BIT_COUNT                       206
 #define WSPR_BIT_COUNT                      162
 #define FT8_BIT_COUNT		                174
+#define FT4_BIT_COUNT		                174
 
 // Define the structure of a varicode table
 typedef struct fsq_varicode
@@ -245,6 +247,7 @@ public:
   void fsq_encode(const char *, const char *, uint8_t *);
   void fsq_dir_encode(const char *, const char *, const char, const char *, uint8_t *);
   void ft8_encode(const char *, uint8_t *);
+  void ft4_encode(const char *, uint8_t *);
   void latlon_to_grid(float, float, char*);
 private:
   uint8_t jt_code(char);
@@ -270,6 +273,7 @@ private:
   void jt4_merge_sync_vector(const char * message, uint8_t *, uint8_t *);
   void wspr_merge_sync_vector(uint8_t *, uint8_t *);
   void ft8_merge_sync_vector(uint8_t*, uint8_t*);
+  void ft4_merge_sync_vector(uint8_t*, uint8_t*);
   void convolve(uint8_t *, uint8_t *, uint8_t, uint8_t);
   void rs_encode(uint8_t *, uint8_t *);
   void encode_rs_int(void *,data_t *, data_t *);

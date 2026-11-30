@@ -1,7 +1,7 @@
 JT65/JT9/JT4/FT8/WSPR/FSQ Encoder Library for Arduino
 =====================================================
 
-This library very simply generates a set of channel symbols for JT65, JT9, JT4, FT8, or WSPR based on the user providing a properly formatted Type 6 message for JT65, JT9, or JT4 (which is 13 valid characters), Type 0.0 or 0.5 message for FT8 (v2.0.0 protocol) or a Type 1, Type 2, or Type 3 message for WSPR. With the full packmsg path enabled (`JTENCODE_FULL_PACKMSG`, see [Message Encoding Path](#message-encoding-path-compact-vs-full-packmsg)), JT65/JT9/JT4 also accept standard messages — callsign, grid, and report in the usual WSJT-X formats (including `CQ`/`QRZ`/`DE` prefixes and `/P`-style suffixes) — which are then encoded as the corresponding standard message types instead of as free text. It will also generate an arbitrary FSQ message of up to 130 characters (non-directed) or 100 characters (directed). When paired with a synthesizer that can output frequencies in fine, phase-continuous tuning steps (such as the Si5351), then a beacon or telemetry transmitter can be created which can change the transmitted characters as needed from the Arduino.
+This library very simply generates a set of channel symbols for JT65, JT9, JT4, FT8, FT4, or WSPR based on the user providing a properly formatted Type 6 message for JT65, JT9, or JT4 (which is 13 valid characters), Type 0.0 or 0.5 message for FT8/FT4 (v2.0.0 protocol) or a Type 1, Type 2, or Type 3 message for WSPR. With the full packmsg path enabled (`JTENCODE_FULL_PACKMSG`, see [Message Encoding Path](#message-encoding-path-compact-vs-full-packmsg)), JT65/JT9/JT4 also accept standard messages — callsign, grid, and report in the usual WSJT-X formats (including `CQ`/`QRZ`/`DE` prefixes and `/P`-style suffixes) — which are then encoded as the corresponding standard message types instead of as free text. The full path also enables standard FT8/FT4 Type 1/2 messages (callsign, grid, and report), including `CQ`/`QRZ`/`DE` prefixes and `/P` suffixes. It will also generate an arbitrary FSQ message of up to 130 characters (non-directed) or 100 characters (directed). When paired with a synthesizer that can output frequencies in fine, phase-continuous tuning steps (such as the Si5351), then a beacon or telemetry transmitter can be created which can change the transmitted characters as needed from the Arduino.
 
 Please feel free to use the issues feature of GitHub if you run into problems or have suggestions for important features to implement.
 
@@ -33,13 +33,15 @@ The library encodes JT65/JT9/JT4 messages using one of two paths, selected at co
 
 Note: enabling the full path changes the encoded symbols for standard messages relative to the compact path — the compact path sets the freeform flag unconditionally, so its symbols are not what WSJT-X would transmit. Decoded messages are unaffected by the encoder choice. JT65 uses the same `packmsg` port with the 12-byte `dat` block fed directly to the Reed-Solomon encoder (no `entail`); JT9/JT4 feed it through `entail`.
 
+**FT8/FT4 (full path)** — a faithful C++ port of WSJT-X `packjt77.f90` (`pack77` and helpers), reusing the same `JTENCODE_FULL_PACKMSG` gate and free-text fallback architecture as the JT-mode port: Type 1 (standard callsign/grid/report) and Type 2 (`/P`-style suffixes) messages, `CQ`/`QRZ`/`DE`/`CQ_` prefixes, grid4/report packing, and free-text fallback. The common JT-mode features that are out of scope here (Type 3 contest, hash-call `<...>`, EU VHF and WSPR types) fall back to free text, mirroring the JT-mode port's deliberate no-hash-table decision. Message payloads are checked against an independent pack77 implementation, and the test harness independently re-derives the CRC-14 from the generated tones (see `docs/FT8_FT4_CRC_BUG.md`).
+
 The macro must be defined at compile time for the library itself — a `#define` in the sketch does **not** propagate to the library's translation units. The cleanest options are:
 
 - **PlatformIO** — `build_flags = -DJTENCODE_FULL_PACKMSG` in `platformio.ini`
 - **arduino-cli** — `--build-property "build.extra_flags=-DJTENCODE_FULL_PACKMSG"`
 - **Arduino IDE** — no built-in build-flag UI; use PlatformIO/arduino-cli, or copy the library into your sketch folder and uncomment the `#define` in `src/JTEncode.cpp`
 
-Note on the bundled example sketch: it uses a free-text message (`N0CALL AA00`), which encodes identically in both paths (the full path only changes standard messages). On an Arduino Uno the example still builds only with the compact path — at 28.4 KB it would overflow the 32 KB limit with the full path (~36.3 KB). On the Uno R4 WiFi the example builds with both paths (~72 KB basic / ~77 KB full, both comfortable). Use the compact path on an Uno; enable the full path on devices with more flash.
+Note on the bundled example sketches: `FT4_Beacon_UnoR4WiFi` and `FT8_Beacon_UnoR4WiFi` each cycle through every encoding type the active path supports — Type 0 free text and Type 0.5 telemetry in the compact path, plus Type 1 (standard callsign/grid/report) and Type 2 (`/P`-style suffixes) with the full path. Each slot transmits the next message in the rotation, so running the beacon exercises every supported encoding. Both sketches use the same rotation table and WiFi/NTP time sync; only the modulation parameters differ (FT4: 105 symbols, 4 tones, 48 ms symbols, 7.5 s slots; FT8: 79 symbols, 8 tones, 160 ms symbols, 15 s slots). On an Arduino Uno the example still builds only with the compact path — at 28.4 KB it would overflow the 32 KB limit with the full path (~36.3 KB). On the Uno R4 WiFi the example builds with both paths (~77 KB compact / ~81 KB full, both comfortable). Use the compact path on an Uno; enable the full path on devices with more flash.
 
 If the build fails because of the full path, the default compact path is still in use — simply remove the flag.
 
@@ -269,10 +271,34 @@ Public Methods
  * Takes an arbitrary message of up to 13 allowable characters or a telemetry message
  * of up to 18 hexadecimal digit (in string format) and returns a channel symbol table.
  * Encoded for the FT8 protocol used in WSJT-X v2.0 and beyond (79 channel symbols).
+ * With the full packmsg path enabled (`JTENCODE_FULL_PACKMSG`), also accepts
+ * standard Type 1/2 messages (callsign, grid, and report — up to 36 characters,
+ * e.g. "WA9XYZ KA1ABC R FN42").
  *
- * message - Type 0.0 free text message or Type 0.5 telemetry message.
+ * message - Type 0.0 free text message, Type 0.5 telemetry message, or (full path)
+ *  standard Type 1/2 message.
  * symbols - Array of channel symbols to transmit returned by the method.
  *  Ensure that you pass a uint8_t array of at least size FT8_SYMBOL_COUNT to the method.
+ *
+ */
+ ```
+
+### ft4_encode()
+```
+/*
+ * ft4_encode(const char * message, uint8_t * symbols)
+ *
+ * Takes an arbitrary message of up to 13 allowable characters or a telemetry message
+ * of up to 18 hexadecimal digit (in string format) and returns a channel symbol table.
+ * Encoded for the FT4 protocol used in WSJT-X v2.0 and beyond (105 channel symbols).
+ * With the full packmsg path enabled (`JTENCODE_FULL_PACKMSG`), also accepts
+ * standard Type 1/2 messages (callsign, grid, and report — up to 36 characters,
+ * e.g. "WA9XYZ KA1ABC R FN42").
+ *
+ * message - Type 0.0 free text message, Type 0.5 telemetry message, or (full path)
+ *  standard Type 1/2 message.
+ * symbols - Array of channel symbols to transmit returned by the method.
+ *  Ensure that you pass a uint8_t array of at least size FT4_SYMBOL_COUNT to the method.
  *
  */
  ```
@@ -351,6 +377,34 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
+* v1.5.0
+
+    * Add FT4 support (issue #37): 105-symbol FT4 encoder (4 tones at 20.833 Hz spacing,
+      7.5-second T/R slots, 174-bit payload with the augmented CRC-14 and LDPC-174-91
+      error correction, Costas sync sequences and the 4-level ramp, whitened with the
+      standard 77-bit pseudo-random vector).
+    * FT8/FT4 CRC-14 is unchanged from v1.4.x (WSJT-X `augmented_crc` /
+      ft8_lib `ftx_compute_crc`). An interim change on this branch added a
+      `crc_finalize()` call that produced a wrong CRC and made every FT8/FT4
+      frame undecodable; it has been reverted and the harness now checks the
+      CRC independently. See `docs/FT8_FT4_CRC_BUG.md`.
+    * Add the full packmsg path for FT8/FT4 (`JTENCODE_FULL_PACKMSG`): a faithful port
+      of WSJT-X `packjt77.f90` (`pack77`) — Type 1 (standard callsign/grid/report) and
+      Type 2 (`/P`-style suffixes) messages, `CQ`/`QRZ`/`DE`/`CQ_` prefixes, grid4/report
+      packing, and free-text fallback. Payloads are checked against an independent
+      Python reimplementation of `pack77` (Type 1/2, free text, CQ-prefix, telemetry);
+      CQ-prefixed messages that fail chkcall (e.g. `CQ 001`) are free-text messages and
+      are checked as such. JT65/JT9/JT4 also accept standard messages in this build.
+    * Add FT4_Beacon_UnoR4WiFi and FT8_Beacon_UnoR4WiFi example sketches (NTP time sync, UTC-aligned slots).
+      Each sketch rotates through every encoding type the active path supports —
+      Type 0 free text and Type 0.5 telemetry (compact path), plus Type 1
+      (standard callsign/grid/report) and Type 2 (`/P`-style suffixes) with the
+      full path — so running either beacon exercises every supported encoding in turn.
+      Transmissions start at a millisecond-accurate offset into the slot (0.5 s FT8,
+      0.3 s FT4) using the NTP fractional second with half-RTT correction, and symbol
+      edges are scheduled against the frame start so I2C write time does not
+      accumulate.
+
 * v1.4.3
 
     * Full packmsg port verified bit-exact against the WSJT-X Fortran

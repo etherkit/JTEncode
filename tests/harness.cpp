@@ -30,6 +30,9 @@
 #define private public
 #include "JTEncode.h"
 #undef private
+#ifdef JTENCODE_FULL_PACKMSG
+#include "upstream_pack77.h"
+#endif
 
 // ---------------------------------------------------------------------------
 // Test bodies. Return 0 = PASS, 1 = DETECTED.
@@ -177,6 +180,399 @@ static int test_ft8_strcpy_overflow()
   uint8_t symbols[FT8_SYMBOL_COUNT];
   enc.ft8_encode(msg, symbols);
   return 0;
+}
+
+// FT4 frame structure: 105 symbols, all tones in {0..3}, ramp symbols at
+// index 0 and 104 are tone 0, Costas sync arrays at 1-4 / 34-37 / 67-70 / 100-103.
+static int test_ft4_frame_structure()
+{
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  memset(symbols, 0xFF, sizeof(symbols));
+  enc.ft4_encode("TNX 73 GL", symbols);
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++) {
+    if (symbols[i] > 3) return 1;
+  }
+  if (symbols[0] != 0 || symbols[FT4_SYMBOL_COUNT - 1] != 0) return 1;
+  // Costas 4x4 arrays (0-based indices)
+  const uint8_t s1[4] = {0, 1, 3, 2};
+  const uint8_t s2[4] = {1, 0, 2, 3};
+  const uint8_t s3[4] = {2, 3, 1, 0};
+  const uint8_t s4[4] = {3, 2, 0, 1};
+  if (symbols[1] != s1[0] || symbols[2] != s1[1] || symbols[3] != s1[2] || symbols[4] != s1[3]) return 1;
+  if (symbols[34] != s2[0] || symbols[35] != s2[1] || symbols[36] != s2[2] || symbols[37] != s2[3]) return 1;
+  if (symbols[67] != s3[0] || symbols[68] != s3[1] || symbols[69] != s3[2] || symbols[70] != s3[3]) return 1;
+  if (symbols[100] != s4[0] || symbols[101] != s4[1] || symbols[102] != s4[2] || symbols[103] != s4[3]) return 1;
+  return 0;
+}
+
+// FT4 bit-exact reference output for "TNX 73 GL". The 77-bit payload was
+// checked against an independent pack77 implementation; the CRC-14 and
+// LDPC parity are the correct (WSJT-X/ft8_lib) values. Vectors were
+// regenerated after the CRC fix — see docs/FT8_FT4_CRC_BUG.md.
+static int test_ft4_bit_exact()
+{
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("TNX 73 GL", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 1, 0, 3, 3, 1, 1, 2, 3, 3, 0, 3, 2, 3, 3, 2, 3, 1, 2, 3,
+    0, 2, 2, 0, 0, 3, 0, 0, 1, 2, 1, 0, 2, 3, 2, 3, 3, 3, 2, 2, 3, 0, 3, 3,
+    0, 2, 1, 2, 0, 0, 1, 3, 1, 2, 1, 1, 0, 1, 0, 2, 2, 3, 0, 2, 3, 1, 0, 3,
+    3, 0, 3, 0, 3, 1, 1, 1, 1, 2, 0, 2, 1, 1, 0, 2, 1, 0, 2, 3, 3, 2, 3, 2,
+    0, 1, 3, 3, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++) {
+    if (symbols[i] != expected[i]) return 1;
+  }
+  return 0;
+}
+
+// FT8 bit-exact reference output for "TNX 73 GL" (see the FT4 note above;
+// regenerated after the CRC fix — see docs/FT8_FT4_CRC_BUG.md).
+static int test_ft8_bit_exact()
+{
+  JTEncode enc;
+  uint8_t symbols[FT8_SYMBOL_COUNT];
+  enc.ft8_encode("TNX 73 GL", symbols);
+  static const uint8_t expected[] = {
+    3, 1, 4, 0, 6, 5, 2, 0, 0, 0, 0, 0, 0, 0, 3, 0, 4, 6, 5, 5, 1, 7, 3, 7,
+    4, 1, 3, 7, 5, 0, 0, 0, 1, 6, 7, 3, 3, 1, 4, 0, 6, 5, 2, 6, 3, 1, 0, 5,
+    4, 4, 0, 3, 7, 5, 6, 4, 2, 3, 7, 6, 7, 2, 3, 4, 5, 5, 5, 0, 1, 2, 3, 5,
+    3, 1, 4, 0, 6, 5, 2
+  };
+  for (int i = 0; i < FT8_SYMBOL_COUNT; i++) {
+    if (symbols[i] != expected[i]) return 1;
+  }
+  return 0;
+}
+
+
+// ---------------------------------------------------------------------------
+// FT Type 1/2 full-packmsg tests — only meaningful when JTENCODE_FULL_PACKMSG
+// is defined (the compact path has no Type 1/2 support).
+// ---------------------------------------------------------------------------
+static int test_ft4_type12_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0; // skip: compact path has no Type 1/2 support
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC R FN42", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 3, 3, 2, 1, 1, 1, 1, 3, 2, 3, 1, 0, 1, 2, 0, 0, 0, 1, 2,
+    3, 3, 2, 3, 0, 2, 3, 3, 1, 2, 1, 0, 2, 3, 2, 2, 2, 3, 3, 1, 2, 3, 3, 0,
+    3, 0, 0, 3, 3, 0, 3, 2, 1, 3, 2, 1, 3, 3, 2, 3, 1, 0, 0, 2, 3, 1, 0, 1,
+    0, 2, 3, 2, 3, 3, 0, 0, 1, 3, 1, 3, 0, 1, 3, 2, 1, 2, 1, 2, 3, 1, 0, 2,
+    3, 3, 1, 0, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft8_type12_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0; // skip
+#else
+  JTEncode enc;
+  uint8_t symbols[FT8_SYMBOL_COUNT];
+  enc.ft8_encode("WA9XYZ KA1ABC R FN42", symbols);
+  static const uint8_t expected[] = {
+    3, 1, 4, 0, 6, 5, 2, 7, 1, 4, 0, 5, 1, 6, 6, 4, 1, 1, 3, 7, 0, 4, 3, 5,
+    5, 1, 3, 6, 0, 2, 1, 5, 2, 0, 3, 1, 3, 1, 4, 0, 6, 5, 2, 6, 5, 6, 2, 5,
+    2, 1, 2, 0, 4, 3, 2, 6, 3, 7, 6, 5, 6, 4, 2, 4, 6, 3, 4, 3, 6, 1, 6, 3,
+    3, 1, 4, 0, 6, 5, 2
+  };
+  for (int i = 0; i < FT8_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+// DE-prefixed messages must be treated as standard Type 1 (not telemetry).
+// Regression test for the DE/telemetry dispatch bug in upstream_pack77: a
+// DE-prefixed message was being interpreted as telemetry — the telemetry
+// guard ran before split77 (which upper-cases the message in place, so the
+// prefix check inside pack77_1 saw "DE " instead of the original case) and
+// never rejected CQ/DE/QRZ-prefixed messages.
+static int test_de_prefix_not_telemetry()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;  // compact path not exercised here (same guard logic, not upstream_pack77)
+#else
+  char buf[37];
+  memset(buf, 0, sizeof(buf));
+  strncpy(buf, "DE K1ABC CN84", 36);
+  uint8_t c[77];
+  memset(c, 0, sizeof(c));
+  UpstreamPack77::upstream_pack77(buf, c);
+  // Standard Type 1: i3 = 1 written MSB-first into bits 74..76 (0,0,1)
+  int i3 = (c[74] << 2) | (c[75] << 1) | c[76];
+  if (i3 != 1) return 1;
+  // And the message must NOT be rewritten to the telemetry form
+  if (strstr(buf, "      DE") && !strstr(buf, "K1ABC")) return 1;
+
+  // Sanity: a valid single-word 18-hex message still encodes as telemetry
+  char buf2[37];
+  memset(buf2, 0, sizeof(buf2));
+  strncpy(buf2, "0123456789ABCDEF01", 36);
+  uint8_t c2[77];
+  memset(c2, 0, sizeof(c2));
+  UpstreamPack77::upstream_pack77(buf2, c2);
+  int n3 = c2[71] | (c2[72] << 1) | (c2[73] << 2);  // LSB-first bits 71-73
+  if (n3 != 5) return 1;  // telemetry must keep n3=5 (bits 71..73)
+  return 0;
+#endif
+}
+
+static int test_ft4_type12_type2_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0; // skip
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("PA3XYZ/P GM4ABC/P R JO22", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 2, 2, 2, 1, 2, 0, 0, 2, 1, 2, 3, 1, 3, 1, 2, 2, 1, 1, 3,
+    0, 2, 3, 1, 3, 2, 1, 0, 0, 0, 1, 0, 2, 3, 3, 1, 0, 3, 0, 3, 2, 3, 2, 3,
+    3, 2, 2, 3, 0, 3, 1, 0, 3, 2, 3, 1, 3, 3, 2, 2, 2, 2, 0, 2, 3, 1, 0, 3,
+    1, 1, 0, 2, 0, 1, 0, 3, 1, 3, 0, 1, 1, 3, 2, 0, 3, 1, 1, 2, 3, 3, 1, 3,
+    0, 3, 0, 2, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+// FT4 CQ-prefixed messages — regression tests for the pack77_1 Fortran
+// space-padding fix (CQ special case in split77, CQ/DE/QRZ ok1 override,
+// is_grid4 first-4-char check). Payloads verified against an
+// independent pack77; CRC/parity regenerated after the CRC fix.
+static int test_ft4_cq_prefix_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("CQ NT7S AA00", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 1, 0, 3, 3, 1, 1, 2, 3, 3, 0, 3, 1, 3, 1, 0, 1, 2, 1, 2,
+    1, 1, 3, 0, 2, 3, 2, 1, 3, 1, 1, 0, 2, 3, 1, 1, 1, 3, 2, 2, 3, 0, 3, 0,
+    2, 0, 1, 3, 1, 2, 3, 2, 2, 0, 3, 0, 1, 0, 3, 0, 2, 3, 3, 2, 3, 1, 0, 1,
+    1, 3, 2, 0, 2, 1, 0, 3, 0, 0, 1, 3, 3, 2, 1, 3, 1, 0, 3, 0, 3, 1, 0, 0,
+    0, 3, 2, 0, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_cq_grid_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("CQ 001 K1ABC CN84", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 1, 0, 3, 3, 1, 1, 2, 3, 3, 0, 3, 1, 2, 2, 1, 0, 2, 2, 2,
+    1, 1, 3, 1, 1, 1, 3, 0, 2, 2, 1, 0, 2, 3, 1, 0, 1, 1, 3, 0, 0, 0, 3, 1,
+    3, 1, 2, 1, 1, 1, 0, 3, 3, 3, 0, 3, 2, 0, 0, 3, 1, 2, 1, 2, 3, 1, 0, 1,
+    3, 0, 1, 2, 2, 1, 1, 1, 1, 1, 3, 3, 3, 1, 1, 0, 2, 1, 0, 3, 0, 0, 2, 2,
+    2, 1, 3, 2, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_cq_type1_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("CQ 001 WA9XYZ KA1ABC R FN42", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 1, 3, 1, 3, 2, 0, 2, 3, 1, 2, 1, 3, 2, 1, 3, 1, 1, 2, 2,
+    1, 3, 3, 3, 3, 0, 3, 0, 3, 3, 1, 0, 2, 3, 3, 2, 0, 3, 3, 3, 3, 0, 3, 2,
+    3, 0, 0, 3, 2, 1, 2, 3, 0, 3, 0, 3, 0, 0, 3, 0, 3, 0, 2, 2, 3, 1, 0, 2,
+    1, 1, 3, 3, 1, 2, 2, 3, 3, 1, 2, 2, 0, 2, 3, 3, 2, 3, 2, 2, 3, 1, 1, 1,
+    3, 3, 0, 1, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+// FT4 RRR/RR73/73 report — regression tests for the is_rrr/is_rr73/is_73
+// exact-length guards (previously over-matched "R+"/"RR73"/"73" prefixes).
+static int test_ft4_rrr_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC RRR", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 3, 3, 2, 1, 1, 1, 1, 3, 2, 3, 1, 0, 1, 2, 0, 0, 0, 1, 2,
+    3, 3, 2, 3, 0, 2, 3, 3, 1, 2, 1, 0, 2, 3, 0, 3, 3, 0, 1, 3, 3, 3, 3, 0,
+    0, 3, 0, 3, 2, 3, 2, 1, 0, 0, 2, 1, 1, 2, 2, 3, 1, 3, 1, 2, 3, 1, 0, 0,
+    2, 0, 2, 3, 1, 3, 1, 3, 0, 1, 0, 3, 0, 1, 0, 3, 3, 0, 3, 3, 3, 2, 0, 0,
+    0, 2, 3, 0, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_rrr_overlength_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  // "RRRM" is not a valid RRR report — the Fortran reference drops the
+  // report and falls back to free text. The pre-fix code treated it as
+  // RRR (strncmp over-match) and produced a Type 1 frame.
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC RRRM", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 0, 3, 1, 3, 2, 2, 0, 3, 1, 0, 3, 2, 0, 3, 2, 1, 0, 3, 2,
+    2, 3, 1, 2, 1, 2, 0, 1, 0, 0, 1, 0, 2, 3, 0, 1, 1, 1, 1, 2, 0, 0, 3, 2,
+    3, 2, 0, 0, 0, 3, 0, 2, 1, 3, 0, 2, 3, 0, 0, 2, 1, 3, 0, 2, 3, 1, 0, 2,
+    2, 3, 3, 2, 2, 1, 1, 2, 0, 1, 2, 3, 3, 3, 0, 2, 3, 2, 1, 0, 1, 3, 0, 1,
+    3, 2, 0, 1, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_rr73_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC RR73", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 3, 3, 2, 1, 1, 1, 1, 3, 2, 3, 1, 0, 1, 2, 0, 0, 0, 1, 2,
+    3, 3, 2, 3, 0, 2, 3, 3, 1, 2, 1, 0, 2, 3, 0, 3, 3, 0, 3, 0, 2, 1, 3, 0,
+    2, 3, 3, 0, 1, 3, 1, 0, 0, 3, 3, 3, 2, 2, 2, 1, 1, 1, 2, 2, 3, 1, 0, 3,
+    1, 1, 2, 3, 0, 1, 0, 0, 2, 3, 2, 2, 1, 3, 1, 2, 2, 3, 2, 0, 2, 2, 0, 2,
+    1, 1, 2, 3, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+static int test_ft4_73_bit_exact()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  JTEncode enc;
+  uint8_t symbols[FT4_SYMBOL_COUNT];
+  enc.ft4_encode("WA9XYZ KA1ABC 73", symbols);
+  static const uint8_t expected[] = {
+    0, 0, 1, 3, 2, 3, 3, 2, 1, 1, 1, 1, 3, 2, 3, 1, 0, 1, 2, 0, 0, 0, 1, 2,
+    3, 3, 2, 3, 0, 2, 3, 3, 1, 2, 1, 0, 2, 3, 0, 3, 3, 0, 1, 3, 2, 0, 3, 1,
+    2, 0, 0, 3, 2, 2, 1, 1, 0, 2, 2, 1, 0, 1, 2, 2, 1, 3, 0, 2, 3, 1, 0, 1,
+    0, 1, 0, 0, 3, 0, 2, 3, 1, 0, 1, 2, 0, 2, 0, 0, 1, 3, 1, 0, 1, 0, 0, 2,
+    3, 0, 0, 3, 3, 2, 0, 1, 0
+  };
+  for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
+    if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Independent CRC-14 check for FT8/FT4. This deliberately does NOT reuse the
+// library's crc14.c: it is a straight port of ft8_lib's ftx_compute_crc()
+// (poly 0x2757, init 0, over 77 payload bits + 5 zero bits = 82 bits), which
+// is what WSJT-X's decoder checks. The bits are recovered from the generated
+// TONES (inverse Gray map, FT4 de-whitening is not needed because the CRC is
+// computed over the whitened payload), so this catches any CRC mistake that
+// self-generated "expected" vectors would silently bake in.
+// See docs/FT8_FT4_CRC_BUG.md.
+// ---------------------------------------------------------------------------
+static uint16_t ref_ft_crc14(const uint8_t *bits77)
+{
+  uint16_t r = 0;
+  for (int i = 0; i < 82; i++) {
+    uint8_t b = (i < 77) ? bits77[i] : 0;
+    r ^= (uint16_t)b << 13;
+    r = (r & 0x2000) ? (uint16_t)((r << 1) ^ 0x2757) : (uint16_t)(r << 1);
+    r &= 0x3fff;
+  }
+  return r;
+}
+
+static int ft_crc_ok(const uint8_t *bits)
+{
+  uint16_t got = 0;
+  for (int i = 77; i < 91; i++) got = (uint16_t)((got << 1) | bits[i]);
+  return ref_ft_crc14(bits) == got;
+}
+
+static int test_ft_crc_independent()
+{
+  static const char *msgs[] = {
+    "TNX 73 GL", "HELLO WORLD", "123456789ABCDEF012", "CQ NT7S AA00",
+#ifdef JTENCODE_FULL_PACKMSG
+    "WA9XYZ KA1ABC R FN42", "PA3XYZ/P GM4ABC/P R JO22", "K1ABC W9XYZ -10",
+    "WA9XYZ KA1ABC RR73",
+#endif
+  };
+  static const uint8_t inv8[8] = {0, 1, 3, 2, 6, 4, 5, 7};  // inverse of {0,1,3,2,5,6,4,7}
+  static const uint8_t inv4[4] = {0, 1, 3, 2};              // inverse of {0,1,3,2}
+  JTEncode enc;
+  int bad = 0;
+  for (unsigned k = 0; k < sizeof(msgs) / sizeof(msgs[0]); k++) {
+    uint8_t sym[FT4_SYMBOL_COUNT];
+    uint8_t bits[174];
+    int n = 0;
+
+    enc.ft8_encode(msgs[k], sym);
+    for (int i = 0; i < FT8_SYMBOL_COUNT; i++) {
+      if ((i >= 7 && i < 36) || (i >= 43 && i < 72)) {
+        uint8_t v = inv8[sym[i] & 7];
+        bits[n++] = (v >> 2) & 1; bits[n++] = (v >> 1) & 1; bits[n++] = v & 1;
+      }
+    }
+    if (n != 174 || !ft_crc_ok(bits)) { printf("FT8 CRC wrong: %s\n", msgs[k]); bad = 1; }
+
+    n = 0;
+    enc.ft4_encode(msgs[k], sym);
+    for (int i = 0; i < FT4_SYMBOL_COUNT; i++) {
+      if ((i >= 5 && i < 34) || (i >= 38 && i < 67) || (i >= 71 && i < 100)) {
+        uint8_t v = inv4[sym[i] & 3];
+        bits[n++] = (v >> 1) & 1; bits[n++] = v & 1;
+      }
+    }
+    if (n != 174 || !ft_crc_ok(bits)) { printf("FT4 CRC wrong: %s\n", msgs[k]); bad = 1; }
+  }
+  return bad;
 }
 
 static int test_wspr_callsign_strcpy_overflow()
@@ -382,7 +778,8 @@ static void print_evidence(const char *err_file)
         strstr(line, "leaked") || strstr(line, "sentinel") ||
         strstr(line, "terminator") || strstr(line, "grid[6]") ||
         strstr(line, "grid =") || strstr(line, "expected 'CN84kh'") ||
-        strstr(line, "callsign") || strstr(line, "power")) {
+        strstr(line, "callsign") || strstr(line, "power") ||
+        strstr(line, "CRC wrong")) {
       if (n && line[n - 1] == '\n') line[n - 1] = 0;
       printf("       | %s\n", line);
       break;
@@ -403,6 +800,21 @@ int main()
     {"jt4_inverted_sync",            "jt4_encode inverted sync for negative report",          test_jt4_inverted_sync},
     {"rs_inst_null_guard",          "rs_encode derefs NULL codec when init fails",             test_rs_inst_null_guard},
     {"ft8_strcpy_overflow",          "ft8_encode strcpy into 19-byte message buffer",         test_ft8_strcpy_overflow},
+    {"ft8_bit_exact",                 "ft8_encode bit-exact vs WSJT-X reference (TNX 73 GL)",  test_ft8_bit_exact},
+    {"ft8_type12_bit_exact",           "ft8_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft8_type12_bit_exact},
+    {"ft4_type12_bit_exact",           "ft4_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft4_type12_bit_exact},
+    {"ft4_de_prefix_not_telemetry",    "upstream_pack77: DE-prefixed message stays Type 1 (not telemetry)", test_de_prefix_not_telemetry},
+    {"ft4_type12_type2_bit_exact",     "ft4_encode Type 2 bit-exact vs WSJT-X reference (PA3XYZ/P GM4ABC/P R JO22)", test_ft4_type12_type2_bit_exact},
+    {"ft4_cq_prefix_bit_exact",        "ft4_encode CQ-prefixed Type 1 bit-exact (CQ NT7S AA00)", test_ft4_cq_prefix_bit_exact},
+    {"ft4_cq_grid_bit_exact",          "ft4_encode CQ + grid bit-exact (CQ 001 K1ABC CN84)", test_ft4_cq_grid_bit_exact},
+    {"ft4_cq_type1_bit_exact",         "ft4_encode free-text message (CQ 001 … fails chkcall on the grid word → Type 0)", test_ft4_cq_type1_bit_exact},
+    {"ft4_rrr_bit_exact",              "ft4_encode RRR report bit-exact (WA9XYZ KA1ABC RRR)", test_ft4_rrr_bit_exact},
+    {"ft4_rrr_overlength_bit_exact",   "ft4_encode over-length RRRM falls back to free text", test_ft4_rrr_overlength_bit_exact},
+    {"ft4_rr73_bit_exact",             "ft4_encode RR73 report bit-exact (WA9XYZ KA1ABC RR73)", test_ft4_rr73_bit_exact},
+    {"ft4_73_bit_exact",               "ft4_encode 73 report bit-exact (WA9XYZ KA1ABC 73)", test_ft4_73_bit_exact},
+    {"ft4_frame_structure",           "ft4_encode: 105 symbols, tones<=3, ramps+Costas placement", test_ft4_frame_structure},
+    {"ft4_bit_exact",                 "ft4_encode bit-exact vs WSJT-X reference (TNX 73 GL)",  test_ft4_bit_exact},
+    {"ft_crc_independent",            "FT8/FT4 CRC-14 matches independent ft8_lib CRC",        test_ft_crc_independent},
     {"wspr_callsign_strcpy_overflow", "wspr_encode strcpy into 13-byte call_ buffer",         test_wspr_callsign_strcpy_overflow},
     {"wspr_type3_missing_close_bracket", "WSPR Type 3 missing '>' - UB strncpy",               test_wspr_type3_missing_close_bracket},
     {"wspr_type2_long_prefix",       "WSPR Type 2 >3-char prefix overflows 4-byte prefix",    test_wspr_type2_long_prefix},
