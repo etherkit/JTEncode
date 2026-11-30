@@ -26,11 +26,14 @@
 //
 // Timing (FT4, per the WSJT-X FT4 specification):
 //   FT4 uses 7.5-second T/R cycles synchronized to UTC. Each transmission
-//   lasts 105 symbols x 48 ms = 5.04 s and starts at the top of a 7.5-second
-//   slot (slots start at :00, :07.5, :15, :22.5, :30, :37.5, :45, :52.5).
-//   This sketch transmits once every TX_INTERVAL seconds, aligned to the
-//   slot grid (TX_INTERVAL must be a multiple of 7.5). Keep the clock within
-//   ~1 s of UTC — NTP re-syncs every 60 s and after any WiFi drop.
+//   lasts 105 symbols x 48 ms = 5.04 s (103 data/sync symbols plus a ramp
+//   symbol at each end) and starts ~0.3 s into a 7.5-second slot (slots
+//   start at :00, :07.5, :15, :22.5, :30, :37.5, :45, :52.5). This sketch
+//   transmits once every TX_INTERVAL seconds, aligned to the slot grid
+//   (TX_INTERVAL must be a multiple of 7.5). The clock is set from NTP with
+//   millisecond resolution (fractional seconds + half-RTT correction),
+//   re-synced every 60 s and again shortly before each transmission. Symbol
+//   edges are scheduled against the frame start so they don't drift.
 //
 // Message format:
 //   The sketch transmits a different message on each pass through the schedule,
@@ -102,8 +105,9 @@
 
 // ---- Configuration ------------------------------------------------------------
 // Message rotation: the sketch transmits one entry per slot, cycling through
-// the table. All messages are verified bit-exact against the WSJT-X Fortran
-// reference (see the README's "Message Encoding Path" section).
+// the table. Message payloads are checked against an independent pack77
+// implementation and the CRC-14 against ft8_lib's CRC (see the README's
+// "Message Encoding Path" section and docs/FT8_FT4_CRC_BUG.md).
 #if defined(JTENCODE_FULL_PACKMSG)
 // Full path: Type 0 free text, Type 0.5 telemetry, Type 1, Type 2.
 #define MSG_COUNT 4
@@ -147,6 +151,13 @@ static const char *MSG_STRINGS[MSG_COUNT] = {
 #define NTP_PORT        123
 #define SEVENTY_YEARS   2208988800UL  // seconds between 1900-01-01 and 1970-01-01
 #define TIME_REFRESH    60000UL       // re-sync NTP every 60 seconds
+// FT4 transmissions start ~0.3 s into the 7.5 s slot (believed to match the
+// WSJT-X modulator delay for FT4). The decoder tolerates a few hundred ms
+// either way; adjust if WSJT-X reports a consistent DT offset.
+#define TX_START_OFFSET_MS 300UL
+// Re-sync NTP shortly before each transmission (if the last sync is older
+// than this) so the board's millis() drift since the last sync stays small.
+#define PRE_TX_SYNC_MS  15000UL
 
 // ---- Objects ------------------------------------------------------------------
 Si5351 si5351;
@@ -156,8 +167,10 @@ uint8_t tx_buffer[FT4_SYMBOL_COUNT];
 // Index of the message currently being transmitted (rotates each slot)
 uint8_t current_msg = 0;
 
-// Last good NTP sync (epoch seconds) and the millis() at that moment
+// Last good NTP sync: UTC at that moment as epoch seconds + milliseconds,
+// and the millis() value it corresponds to.
 unsigned long last_sync_epoch = 0;
+unsigned long last_sync_frac_ms = 0;
 unsigned long last_sync_millis = 0;
 bool time_valid = false;
 bool si5351_ok = false;
@@ -167,10 +180,22 @@ WiFiUDP Udp;
 
 // ---- NTP ----------------------------------------------------------------------
 // Sends an NTP request to pool.ntp.org and waits up to 5 s for a reply.
-// Returns the current epoch seconds, or 0 if the query failed.
-unsigned long getNTPTime()
+// On success, fills in the UTC time (epoch seconds + milliseconds) that
+// corresponds to the local millis() value *rx_millis, and returns true.
+//
+// The fractional-second field of the NTP timestamp is used (it used to be
+// discarded, which made every transmission start 0-1 s late at random), and
+// half the measured round-trip time is added to compensate for network delay.
+bool getNTPTime(unsigned long *epoch, unsigned long *frac_ms, unsigned long *rx_millis)
 {
   byte packet[NTP_PACKET_SIZE];
+
+  // Drop any stale reply left over from an earlier, timed-out request
+  while (Udp.parsePacket())
+  {
+    Udp.read(packet, NTP_PACKET_SIZE);
+  }
+
   memset(packet, 0, NTP_PACKET_SIZE);
   // LI=0, version=3, mode=3 (client)
   packet[0] = 0b11100011;
@@ -182,57 +207,74 @@ unsigned long getNTPTime()
   packet[14] = 49;    // 'P'
   packet[15] = 52;    // 'R'
 
+  unsigned long t_send = millis();
   Udp.beginPacket("pool.ntp.org", NTP_PORT);
   Udp.write(packet, NTP_PACKET_SIZE);
   Udp.endPacket();
 
-  // Wait for a reply (bounded, so a network hiccup can't hang the beacon)
-  unsigned long deadline = millis() + 5000UL;
-  while (millis() < deadline)
+  // Wait for a reply (bounded, so a network hiccup can't hang the beacon).
+  // Poll quickly so the receive time (and thus the RTT estimate) is accurate.
+  while (millis() - t_send < 5000UL)
   {
     if (Udp.parsePacket())
     {
+      unsigned long t_rx = millis();
       Udp.read(packet, NTP_PACKET_SIZE);
-      // Timestamp starts at byte 40: highWord << 16 | lowWord
-      unsigned long highWord = word(packet[40], packet[41]);
-      unsigned long lowWord = word(packet[42], packet[43]);
-      unsigned long secsSince1900 = highWord << 16 | lowWord;
-      unsigned long epoch = secsSince1900 - SEVENTY_YEARS;
-      if (epoch > 0)
+      // Transmit timestamp: bytes 40-43 seconds, 44-47 fraction (1/2^32 s)
+      unsigned long secsSince1900 = ((unsigned long)packet[40] << 24) |
+                                    ((unsigned long)packet[41] << 16) |
+                                    ((unsigned long)packet[42] << 8) |
+                                    (unsigned long)packet[43];
+      unsigned long frac32 = ((unsigned long)packet[44] << 24) |
+                             ((unsigned long)packet[45] << 16) |
+                             ((unsigned long)packet[46] << 8) |
+                             (unsigned long)packet[47];
+      if (secsSince1900 <= SEVENTY_YEARS)
       {
-        return epoch;
+        return false;
       }
+      unsigned long ms = (unsigned long)(((uint64_t)frac32 * 1000ULL) >> 32);
+      ms += (t_rx - t_send) / 2;  // one-way network delay estimate
+      *epoch = secsSince1900 - SEVENTY_YEARS + ms / 1000UL;
+      *frac_ms = ms % 1000UL;
+      *rx_millis = t_rx;
+      return true;
     }
-    delay(100);
+    delay(1);
   }
-  return 0;
+  return false;
 }
 
-// Re-sync the local clock from NTP. On failure, leaves the previous
-// (still ticking) clock in place.
+// Re-sync the local clock from NTP. On failure, a previously synced clock
+// keeps running from millis(); time_valid only goes false if we have never
+// had a good sync.
 void syncTime()
 {
-  unsigned long t = getNTPTime();
-  if (t > 0)
+  unsigned long e, f, m;
+  if (getNTPTime(&e, &f, &m))
   {
-    last_sync_epoch = t;
-    last_sync_millis = millis();
+    last_sync_epoch = e;
+    last_sync_frac_ms = f;
+    last_sync_millis = m;
     time_valid = true;
-  }
-  else
-  {
-    time_valid = false;
   }
 }
 
-// Current time in epoch seconds (derived from the last good NTP sync).
-unsigned long now()
+// Current UTC time in milliseconds since the epoch (0 if never synced).
+uint64_t nowMs()
 {
   if (!time_valid)
   {
     return 0;
   }
-  return last_sync_epoch + (millis() - last_sync_millis) / 1000UL;
+  return (uint64_t)last_sync_epoch * 1000ULL + last_sync_frac_ms +
+         (unsigned long)(millis() - last_sync_millis);
+}
+
+// Current time in epoch seconds (derived from the last good NTP sync).
+unsigned long now()
+{
+  return (unsigned long)(nowMs() / 1000ULL);
 }
 
 // ---- WiFi ----------------------------------------------------------------------
@@ -307,10 +349,19 @@ void transmit()
   digitalWrite(LED_PIN, HIGH);
   si5351.output_enable(SI5351_CLK0, 1);
 
+  // Symbol boundaries are scheduled against a fixed start time. Using
+  // delay(SYMBOL_DELAY) after each set_freq() would add the I2C write time
+  // to every symbol and make the frame drift (the decoder needs an exact
+  // symbol rate).
+  unsigned long tx_start = millis();
   for (uint8_t i = 0; i < FT4_SYMBOL_COUNT; i++)
   {
     si5351.set_freq((uint64_t)BASE_FREQ_HZ * 100ULL + (uint64_t)tx_buffer[i] * TONE_SPACING, SI5351_CLK0);
-    delay(SYMBOL_DELAY);
+    unsigned long symbol_end = (unsigned long)(i + 1) * SYMBOL_DELAY;
+    while (millis() - tx_start < symbol_end)
+    {
+      // busy-wait: keeps symbol edges within ~1 ms
+    }
   }
 
   si5351.output_enable(SI5351_CLK0, 0);
@@ -420,14 +471,16 @@ void loop()
     return;
   }
 
-  // 3. Compute the next transmit instant (top of the next TX_INTERVAL slot).
-  //    TX_INTERVAL is a multiple of 7.5, so this lands on a slot boundary.
-  unsigned long next_transmit = (last_sync_epoch / TX_INTERVAL + 1) * TX_INTERVAL;
+  // 3. Compute the next transmit instant: the top of the next TX_INTERVAL
+  //    slot plus TX_START_OFFSET_MS. TX_INTERVAL is a multiple of 7.5, so
+  //    this lands on a slot boundary.
+  unsigned long slot_top = (now() / TX_INTERVAL + 1) * TX_INTERVAL;
+  uint64_t tx_at_ms = (uint64_t)slot_top * 1000ULL + TX_START_OFFSET_MS;
 
   Serial.print("Next FT4 slot: ");
-  printTime(next_transmit);
+  printTime(slot_top);
   Serial.print(" UTC (in ");
-  unsigned long wait = (next_transmit > now()) ? (next_transmit - now()) : 0;
+  unsigned long wait = (unsigned long)((tx_at_ms - nowMs()) / 1000ULL);
   if (wait > 3600)
   {
     Serial.print(wait / 3600);
@@ -447,32 +500,45 @@ void loop()
   }
   Serial.println(")");
 
-  // 4. Wait for the slot, re-syncing time every TIME_REFRESH ms
+  // 4. Wait for the transmit instant. NTP re-syncs (which can block for up
+  //    to 5 s) are only done while there is plenty of time left, so they can
+  //    never make the transmission start late.
+  bool pre_tx_synced = false;
   for (;;)
   {
-    if (now() >= next_transmit)
+    uint64_t t = nowMs();
+    if (t >= tx_at_ms)
     {
       break;
     }
-    if (millis() - last_sync_millis >= TIME_REFRESH)
+    uint64_t remaining = tx_at_ms - t;
+
+    if (remaining > 7000ULL)
     {
-      syncTime();
-    }
-    if (WiFi.status() != WL_CONNECTED)
-    {
-      // WiFi dropped: reconnect, re-sync, and recompute the slot
-      connectWiFi();
-      syncTime();
-      if (!time_valid)
+      if (WiFi.status() != WL_CONNECTED)
       {
-        Serial.println("Time sync lost; retrying in 30 s...");
-        delay(30000);
-        return;
+        // WiFi dropped: reconnect and re-sync; the slot target is unchanged
+        // (the local clock keeps running from millis() in the meantime).
+        connectWiFi();
+        syncTime();
+        continue;
       }
-      next_transmit = (last_sync_epoch / TX_INTERVAL + 1) * TX_INTERVAL;
-      continue;
+      bool stale = (millis() - last_sync_millis >= TIME_REFRESH);
+      bool want_pre_tx = (!pre_tx_synced && remaining <= PRE_TX_SYNC_MS &&
+                          millis() - last_sync_millis >= PRE_TX_SYNC_MS);
+      if (stale || want_pre_tx)
+      {
+        syncTime();
+        pre_tx_synced = true;
+        continue;
+      }
+      delay(100);
     }
-    delay(100);
+    else if (remaining > 50ULL)
+    {
+      delay(10);
+    }
+    // else: spin for the last few ms for an accurate start
   }
 
   // 5. Transmit the packet
