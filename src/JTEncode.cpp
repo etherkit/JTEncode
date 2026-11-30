@@ -1202,7 +1202,6 @@ void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 	uint8_t qa[10];
 	uint8_t qb[10];
 	char c18[19];
-	bool telem = false;
 	char temp_msg[19];
 	memset(qa, 0, 10);
 	memset(qb, 0, 10);
@@ -1210,23 +1209,28 @@ void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 	uint8_t i, j, x, i0 = 0;
 	uint32_t ireg = 0;
 
-	// See if this is a telemetry message
-	// Has to be hex digits, can be no more than 18
-	for(i = 0; i < 19; ++i)
+	// See if this is a telemetry message.
+	// Per WSJT-X pack77: telemetry is only considered for a single-word
+	// message that does not begin with CQ/DE/QRZ and has at least 18
+	// characters (18 hex digits — no more than 18 are used).
+	bool telem = false;
 	{
-		if(message[i] == 0 || message[i] == ' ')
-		{
-			break;
-		}
-		else if(hex2int(message[i]) == -1)
-		{
-			telem = false;
-			break;
-		}
-		else
-		{
-			c18[i] = message[i];
-			telem = true;
+		const char *space = strchr(message, ' ');
+		bool cq_prefix = (strncmp(message, "CQ ", 3) == 0) ||
+		                (strncmp(message, "DE ", 3) == 0) ||
+		                (strncmp(message, "QRZ ", 4) == 0);
+		int len = (int)strlen(message);
+		if (!space && !cq_prefix && len >= 18) {
+			bool all_hex = true;
+			for (int i2 = 0; i2 < 18; i2++) {
+				if (hex2int(message[i2]) == -1) { all_hex = false; break; }
+			}
+			if (all_hex) {
+				// First 6-char group must be < 2**23 (WSJT-X rejects larger)
+				int ntel1 = 0;
+				for (int i2 = 0; i2 < 6; i2++) ntel1 = ntel1 * 16 + hex2int(message[i2]);
+				if (ntel1 < (1 << 23)) telem = true;
+			}
 		}
 	}
 

@@ -553,30 +553,30 @@ static uint8_t ft_code_impl(char c) {
 }
 
 static int telemetry_pack(char *message, uint8_t c[77], int &i3, int &n3) {
-  char c18[19];
-  memset(c18, 0, sizeof(c18));
-  bool telem = false;
-  int i;
-  for (i = 0; i < 18; ++i) {
-    if (message[i] == 0 || message[i] == ' ') break;
-    if (hex2int_impl(message[i]) == -1) { telem = false; break; }
-    c18[i] = message[i];
-    telem = true;
-  }
-  if (!telem) return -1;
-
+  // WSJT-X pack77, 0.5 (telemetry): c18 = the first word of the message,
+  // truncated to 18 chars, interpreted as three 6-char hex fields (3z6).
+  // Reject if the first word is shorter than 18 chars, contains a
+  // non-hex character, or the first 6-char group is >= 2**23.
   int i0 = 0;
-  for (i = 0; i < (int)strlen(message) && i < 18; ++i) {
-    i0 = i;
-    if (message[i] == ' ') { --i0; break; }
+  while (i0 < (int)strlen(message) && message[i0] != ' ' && message[i0] != 0) i0++;
+  if (i0 < 18) return -1;
+
+  char c18[19];
+  memcpy(c18, message, 18);
+  c18[18] = 0;
+  int i;
+  for (i = 0; i < 18; i++) {
+    if (hex2int_impl(c18[i]) == -1) return -1;
   }
-  memset(c18, 0, sizeof(c18));
-  memmove(c18, message, i0 + 1);
+
+  // First 6-char group — ntel(1) — must be < 2**23 (b23 output field)
+  int ntel1 = 0;
+  for (i = 0; i < 6; i++) ntel1 = ntel1 * 16 + hex2int_impl(c18[i]);
+  if (ntel1 >= (1 << 23)) return -1;
+
   char temp_msg[19];
   snprintf(temp_msg, 19, "%18s", c18);
-  for (i = 0; i < (int)strlen(temp_msg); i++) {
-    if (temp_msg[i] >= 'a' && temp_msg[i] <= 'z') temp_msg[i] = to_upper(temp_msg[i]);
-  }
+  for (i = 0; i < 18; i++) temp_msg[i] = to_upper(temp_msg[i]);
   strncpy(message, temp_msg, 18);
   message[18] = 0;
 
@@ -664,20 +664,38 @@ int upstream_pack77(char *msg, uint8_t c[77]) {
   char msg_buf[37];
   memset(msg_buf, 0, sizeof(msg_buf));
   strncpy(msg_buf, msg, 36);
+  msg_buf[36] = 0;
 
   int i3 = -1, n3 = -1;
 
-  // Telemetry first (verified-equivalent compact path logic)
-  if (telemetry_pack(msg_buf, c, i3, n3) == 0) {
-    strncpy(msg, msg_buf, 36);
-    return 0;
-  }
+  // Upper-case in place (split77 does this in the Fortran reference; do it
+  // here so the CQ/DE/QRZ prefix check below sees the same message).
+  for (int i = 0; i < 36 && msg_buf[i]; i++) msg_buf[i] = to_upper(msg_buf[i]);
 
-  // Split into words
+  // Split into words (also upper-cases internally and runs the CQ special case)
   int nwords = 0;
   int nw[19] = {0};
   char w[19][13];
   split77(msg_buf, nwords, nw, w);
+
+  // WSJT-X pack77 (lib/77bit/packjt77.f90): telemetry (0.5) is only considered
+  // when the message does not begin with CQ/DE/QRZ and holds fewer than two
+  // words — Fortran: if msg(1:3).eq.'CQ ' .or. msg(1:3).eq.'DE ' .or.
+  // msg(1:4).eq.'QRZ ' go to 100, then if(nwords.ge.2) go to 100.
+  // The Fortran reads the prefix on the 37-char space-padded message, so
+  // pad a copy the same way before comparing.
+  char prefix_buf[37];
+  memcpy(prefix_buf, msg_buf, 36);
+  prefix_buf[36] = 0;
+  for (int i = (int)strlen(prefix_buf); i < 37; i++) prefix_buf[i] = ' ';
+  bool skip_telemetry = (strncmp(prefix_buf, "CQ ", 3) == 0) ||
+                        (strncmp(prefix_buf, "DE ", 3) == 0) ||
+                        (strncmp(prefix_buf, "QRZ ", 4) == 0) ||
+                        (nwords >= 2);
+  if (!skip_telemetry && telemetry_pack(msg_buf, c, i3, n3) == 0) {
+    strncpy(msg, msg_buf, 36);
+    return 0;
+  }
 
   // Type 1/2 (standard message)
   if (pack77_1(nwords, nw, w, i3, n3, c) == 0) {

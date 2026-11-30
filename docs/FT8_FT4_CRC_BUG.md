@@ -74,15 +74,18 @@ were wrong.
    poly 0x2757, init 0, over the 77 payload bits plus 5 zero bits).
 3. Result: 16 of 16 frames (8 messages × FT8/FT4) had a mismatched CRC.
    With the one-line revert, all 16 match.
-4. The payloads were also checked against a separate Python pack77 (free
-   text, telemetry, Type 1, Type 2, CQ, signal reports). All matched.
+4. The payloads were also checked against a separate Python pack77 reimplementation (free
+   text, telemetry, Type 1, Type 2, CQ, signal reports). All matched —
+   with the explicit caveat that the CQ bit-exact vector is a free-text
+   message (a CQ code that fails chkcall on the grid word, e.g. `CQ 001`,
+   is not a Type 1 message), so it is checked as free text.
 
 ## What changed in this fix
 
 * `src/JTEncode.cpp`: CRC line reverted to `crc_update()` only, with an
   explanatory comment.
 * `tests/harness.cpp`:
-  * The 12 FT8/FT4 expected vectors were regenerated. The regeneration
+  * The 11 FT8/FT4 expected vectors were regenerated. The regeneration
     script checked that the payload bits in each vector were unchanged and
     that the new CRC matches the independent CRC.
   * New test `ft_crc_independent`. It re-derives the CRC from the
@@ -125,7 +128,7 @@ were wrong.
 2. **Test interoperability end to end where possible.** The strongest check
    is decoding the generated tones with a real decoder (WSJT-X `jt9`, or
    ft8_lib `decode_ft8` on a synthesized WAV). Without that, at least
-   re-derive the CRC and LDPC parity from the tones with independent code,
+   re-derive the CRC-14 from the tones with independent code,
    as `ft_crc_independent` does.
 3. **Before calling existing code "dead" or "wrong", find out which
    algorithm variant it is.** pycrc's bit-by-bit, bit-by-bit-fast and

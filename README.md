@@ -391,9 +391,10 @@ Changelog
     * Add the full packmsg path for FT8/FT4 (`JTENCODE_FULL_PACKMSG`): a faithful port
       of WSJT-X `packjt77.f90` (`pack77`) — Type 1 (standard callsign/grid/report) and
       Type 2 (`/P`-style suffixes) messages, `CQ`/`QRZ`/`DE`/`CQ_` prefixes, grid4/report
-      packing, and free-text fallback. Payloads checked against an independent pack77
-      implementation (FT8 79-symbol and FT4 105-symbol frames). JT65/JT9/JT4 also accept
-      standard messages in this build.
+      packing, and free-text fallback. Payloads are checked against an independent
+      Python reimplementation of `pack77` (Type 1/2, free text, CQ-prefix, telemetry);
+      CQ-prefixed messages that fail chkcall (e.g. `CQ 001`) are free-text messages and
+      are checked as such. JT65/JT9/JT4 also accept standard messages in this build.
     * Add FT4_Beacon_UnoR4WiFi and FT8_Beacon_UnoR4WiFi example sketches (NTP time sync, UTC-aligned slots).
       Each sketch rotates through every encoding type the active path supports —
       Type 0 free text and Type 0.5 telemetry (compact path), plus Type 1

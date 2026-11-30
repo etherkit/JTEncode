@@ -30,6 +30,9 @@
 #define private public
 #include "JTEncode.h"
 #undef private
+#ifdef JTENCODE_FULL_PACKMSG
+#include "upstream_pack77.h"
+#endif
 
 // ---------------------------------------------------------------------------
 // Test bodies. Return 0 = PASS, 1 = DETECTED.
@@ -286,6 +289,42 @@ static int test_ft8_type12_bit_exact()
   };
   for (int i = 0; i < FT8_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
+// DE-prefixed messages must be treated as standard Type 1 (not telemetry).
+// Regression test for the DE/telemetry dispatch bug in upstream_pack77: a
+// DE-prefixed message was being interpreted as telemetry — the telemetry
+// guard ran before split77 (which upper-cases the message in place, so the
+// prefix check inside pack77_1 saw "DE " instead of the original case) and
+// never rejected CQ/DE/QRZ-prefixed messages.
+static int test_de_prefix_not_telemetry()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;  // compact path not exercised here (same guard logic, not upstream_pack77)
+#else
+  char buf[37];
+  memset(buf, 0, sizeof(buf));
+  strncpy(buf, "DE K1ABC CN84", 36);
+  uint8_t c[77];
+  memset(c, 0, sizeof(c));
+  UpstreamPack77::upstream_pack77(buf, c);
+  // Standard Type 1: i3 = 1 written MSB-first into bits 74..76 (0,0,1)
+  int i3 = (c[74] << 2) | (c[75] << 1) | c[76];
+  if (i3 != 1) return 1;
+  // And the message must NOT be rewritten to the telemetry form
+  if (strstr(buf, "      DE") && !strstr(buf, "K1ABC")) return 1;
+
+  // Sanity: a valid single-word 18-hex message still encodes as telemetry
+  char buf2[37];
+  memset(buf2, 0, sizeof(buf2));
+  strncpy(buf2, "0123456789ABCDEF01", 36);
+  uint8_t c2[77];
+  memset(c2, 0, sizeof(c2));
+  UpstreamPack77::upstream_pack77(buf2, c2);
+  int n3 = c2[71] | (c2[72] << 1) | (c2[73] << 2);  // LSB-first bits 71-73
+  if (n3 != 5) return 1;  // telemetry must keep n3=5 (bits 71..73)
   return 0;
 #endif
 }
@@ -764,10 +803,11 @@ int main()
     {"ft8_bit_exact",                 "ft8_encode bit-exact vs WSJT-X reference (TNX 73 GL)",  test_ft8_bit_exact},
     {"ft8_type12_bit_exact",           "ft8_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft8_type12_bit_exact},
     {"ft4_type12_bit_exact",           "ft4_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft4_type12_bit_exact},
+    {"ft4_de_prefix_not_telemetry",    "upstream_pack77: DE-prefixed message stays Type 1 (not telemetry)", test_de_prefix_not_telemetry},
     {"ft4_type12_type2_bit_exact",     "ft4_encode Type 2 bit-exact vs WSJT-X reference (PA3XYZ/P GM4ABC/P R JO22)", test_ft4_type12_type2_bit_exact},
     {"ft4_cq_prefix_bit_exact",        "ft4_encode CQ-prefixed Type 1 bit-exact (CQ NT7S AA00)", test_ft4_cq_prefix_bit_exact},
     {"ft4_cq_grid_bit_exact",          "ft4_encode CQ + grid bit-exact (CQ 001 K1ABC CN84)", test_ft4_cq_grid_bit_exact},
-    {"ft4_cq_type1_bit_exact",         "ft4_encode CQ + Type 1 bit-exact (CQ 001 WA9XYZ KA1ABC R FN42)", test_ft4_cq_type1_bit_exact},
+    {"ft4_cq_type1_bit_exact",         "ft4_encode free-text message (CQ 001 … fails chkcall on the grid word → Type 0)", test_ft4_cq_type1_bit_exact},
     {"ft4_rrr_bit_exact",              "ft4_encode RRR report bit-exact (WA9XYZ KA1ABC RRR)", test_ft4_rrr_bit_exact},
     {"ft4_rrr_overlength_bit_exact",   "ft4_encode over-length RRRM falls back to free text", test_ft4_rrr_overlength_bit_exact},
     {"ft4_rr73_bit_exact",             "ft4_encode RR73 report bit-exact (WA9XYZ KA1ABC RR73)", test_ft4_rr73_bit_exact},
