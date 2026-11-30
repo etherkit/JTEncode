@@ -203,8 +203,10 @@ static int test_ft4_frame_structure()
   return 0;
 }
 
-// FT4 bit-exact reference output for "TNX 73 GL" (Fortran reference build
-// of WSJT-X genft4, verified bit-exact against the library).
+// FT4 bit-exact reference output for "TNX 73 GL". The 77-bit payload was
+// checked against an independent pack77 implementation; the CRC-14 and
+// LDPC parity are the correct (WSJT-X/ft8_lib) values. Vectors were
+// regenerated after the CRC fix — see docs/FT8_FT4_CRC_BUG.md.
 static int test_ft4_bit_exact()
 {
   JTEncode enc;
@@ -212,10 +214,10 @@ static int test_ft4_bit_exact()
   enc.ft4_encode("TNX 73 GL", symbols);
   static const uint8_t expected[] = {
     0, 0, 1, 3, 2, 1, 0, 3, 3, 1, 1, 2, 3, 3, 0, 3, 2, 3, 3, 2, 3, 1, 2, 3,
-    0, 2, 2, 0, 0, 3, 0, 0, 1, 2, 1, 0, 2, 3, 2, 3, 3, 3, 2, 2, 3, 0, 3, 2,
-    2, 3, 1, 1, 3, 2, 1, 0, 3, 0, 0, 2, 3, 1, 3, 0, 2, 2, 2, 2, 3, 1, 0, 0,
-    2, 2, 3, 0, 1, 2, 0, 2, 0, 0, 0, 0, 1, 1, 0, 0, 3, 2, 2, 0, 2, 1, 1, 1,
-    3, 1, 1, 0, 3, 2, 0, 1, 0
+    0, 2, 2, 0, 0, 3, 0, 0, 1, 2, 1, 0, 2, 3, 2, 3, 3, 3, 2, 2, 3, 0, 3, 3,
+    0, 2, 1, 2, 0, 0, 1, 3, 1, 2, 1, 1, 0, 1, 0, 2, 2, 3, 0, 2, 3, 1, 0, 3,
+    3, 0, 3, 0, 3, 1, 1, 1, 1, 2, 0, 2, 1, 1, 0, 2, 1, 0, 2, 3, 3, 2, 3, 2,
+    0, 1, 3, 3, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++) {
     if (symbols[i] != expected[i]) return 1;
@@ -223,8 +225,8 @@ static int test_ft4_bit_exact()
   return 0;
 }
 
-// FT8 bit-exact reference output for "TNX 73 GL" (Fortran reference build
-// of WSJT-X genft8, verified bit-exact against the library).
+// FT8 bit-exact reference output for "TNX 73 GL" (see the FT4 note above;
+// regenerated after the CRC fix — see docs/FT8_FT4_CRC_BUG.md).
 static int test_ft8_bit_exact()
 {
   JTEncode enc;
@@ -232,8 +234,8 @@ static int test_ft8_bit_exact()
   enc.ft8_encode("TNX 73 GL", symbols);
   static const uint8_t expected[] = {
     3, 1, 4, 0, 6, 5, 2, 0, 0, 0, 0, 0, 0, 0, 3, 0, 4, 6, 5, 5, 1, 7, 3, 7,
-    4, 1, 3, 7, 5, 0, 0, 0, 1, 2, 4, 6, 3, 1, 4, 0, 6, 5, 2, 3, 4, 6, 2, 1,
-    6, 7, 2, 0, 7, 6, 1, 2, 2, 5, 4, 5, 1, 7, 7, 4, 2, 0, 5, 4, 5, 0, 0, 2,
+    4, 1, 3, 7, 5, 0, 0, 0, 1, 6, 7, 3, 3, 1, 4, 0, 6, 5, 2, 6, 3, 1, 0, 5,
+    4, 4, 0, 3, 7, 5, 6, 4, 2, 3, 7, 6, 7, 2, 3, 4, 5, 5, 5, 0, 1, 2, 3, 5,
     3, 1, 4, 0, 6, 5, 2
   };
   for (int i = 0; i < FT8_SYMBOL_COUNT; i++) {
@@ -256,7 +258,11 @@ static int test_ft4_type12_bit_exact()
   uint8_t symbols[FT4_SYMBOL_COUNT];
   enc.ft4_encode("WA9XYZ KA1ABC R FN42", symbols);
   static const uint8_t expected[] = {
-    0,0,1,3,2,3,3,2,1,1,1,1,3,2,3,1,0,1,2,0,0,0,1,2,3,3,2,3,0,2,3,3,1,2,1,0,2,3,2,2,2,3,3,1,2,3,3,1,0,3,3,1,0,1,3,3,1,3,1,3,1,3,1,1,1,2,1,2,3,1,0,1,2,3,0,0,1,3,0,1,3,2,2,2,1,1,1,1,1,2,2,0,0,1,1,0,2,1,0,1,3,2,0,1,0
+    0, 0, 1, 3, 2, 3, 3, 2, 1, 1, 1, 1, 3, 2, 3, 1, 0, 1, 2, 0, 0, 0, 1, 2,
+    3, 3, 2, 3, 0, 2, 3, 3, 1, 2, 1, 0, 2, 3, 2, 2, 2, 3, 3, 1, 2, 3, 3, 0,
+    3, 0, 0, 3, 3, 0, 3, 2, 1, 3, 2, 1, 3, 3, 2, 3, 1, 0, 0, 2, 3, 1, 0, 1,
+    0, 2, 3, 2, 3, 3, 0, 0, 1, 3, 1, 3, 0, 1, 3, 2, 1, 2, 1, 2, 3, 1, 0, 2,
+    3, 3, 1, 0, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
@@ -273,7 +279,10 @@ static int test_ft8_type12_bit_exact()
   uint8_t symbols[FT8_SYMBOL_COUNT];
   enc.ft8_encode("WA9XYZ KA1ABC R FN42", symbols);
   static const uint8_t expected[] = {
-    3,1,4,0,6,5,2,7,1,4,0,5,1,6,6,4,1,1,3,7,0,4,3,5,5,1,3,6,0,2,1,5,2,6,6,5,3,1,4,0,6,5,2,0,1,4,7,5,3,0,0,0,2,1,3,2,2,0,2,7,4,2,7,2,6,0,6,3,5,6,0,4,3,1,4,0,6,5,2
+    3, 1, 4, 0, 6, 5, 2, 7, 1, 4, 0, 5, 1, 6, 6, 4, 1, 1, 3, 7, 0, 4, 3, 5,
+    5, 1, 3, 6, 0, 2, 1, 5, 2, 0, 3, 1, 3, 1, 4, 0, 6, 5, 2, 6, 5, 6, 2, 5,
+    2, 1, 2, 0, 4, 3, 2, 6, 3, 7, 6, 5, 6, 4, 2, 4, 6, 3, 4, 3, 6, 1, 6, 3,
+    3, 1, 4, 0, 6, 5, 2
   };
   for (int i = 0; i < FT8_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
@@ -290,7 +299,11 @@ static int test_ft4_type12_type2_bit_exact()
   uint8_t symbols[FT4_SYMBOL_COUNT];
   enc.ft4_encode("PA3XYZ/P GM4ABC/P R JO22", symbols);
   static const uint8_t expected[] = {
-    0,0,1,3,2,2,2,2,1,2,0,0,2,1,2,3,1,3,1,2,2,1,1,3,0,2,3,1,3,2,1,0,0,0,1,0,2,3,3,1,0,3,0,3,2,3,2,3,0,0,0,1,2,3,2,3,2,0,0,1,3,2,2,1,3,1,0,2,3,1,0,1,0,3,0,2,1,0,2,3,1,2,1,1,3,1,0,3,1,0,0,0,0,2,0,1,0,3,3,1,3,2,0,1,0
+    0, 0, 1, 3, 2, 2, 2, 2, 1, 2, 0, 0, 2, 1, 2, 3, 1, 3, 1, 2, 2, 1, 1, 3,
+    0, 2, 3, 1, 3, 2, 1, 0, 0, 0, 1, 0, 2, 3, 3, 1, 0, 3, 0, 3, 2, 3, 2, 3,
+    3, 2, 2, 3, 0, 3, 1, 0, 3, 2, 3, 1, 3, 3, 2, 2, 2, 2, 0, 2, 3, 1, 0, 3,
+    1, 1, 0, 2, 0, 1, 0, 3, 1, 3, 0, 1, 1, 3, 2, 0, 3, 1, 1, 2, 3, 3, 1, 3,
+    0, 3, 0, 2, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
@@ -300,8 +313,8 @@ static int test_ft4_type12_type2_bit_exact()
 
 // FT4 CQ-prefixed messages — regression tests for the pack77_1 Fortran
 // space-padding fix (CQ special case in split77, CQ/DE/QRZ ok1 override,
-// is_grid4 first-4-char check). All frames verified bit-exact vs the
-// Fortran reference.
+// is_grid4 first-4-char check). Payloads verified against an
+// independent pack77; CRC/parity regenerated after the CRC fix.
 static int test_ft4_cq_prefix_bit_exact()
 {
 #ifndef JTENCODE_FULL_PACKMSG
@@ -311,7 +324,11 @@ static int test_ft4_cq_prefix_bit_exact()
   uint8_t symbols[FT4_SYMBOL_COUNT];
   enc.ft4_encode("CQ NT7S AA00", symbols);
   static const uint8_t expected[] = {
-    0,0,1,3,2,1,0,3,3,1,1,2,3,3,0,3,1,3,1,0,1,2,1,2,1,1,3,0,2,3,2,1,3,1,1,0,2,3,1,1,1,3,2,2,3,0,3,1,3,1,0,2,3,3,3,3,2,2,3,2,3,3,3,2,2,1,1,2,3,1,0,0,1,1,0,3,1,0,2,1,1,2,3,1,2,0,2,3,1,0,2,1,1,0,0,3,0,0,1,3,3,2,0,1,0
+    0, 0, 1, 3, 2, 1, 0, 3, 3, 1, 1, 2, 3, 3, 0, 3, 1, 3, 1, 0, 1, 2, 1, 2,
+    1, 1, 3, 0, 2, 3, 2, 1, 3, 1, 1, 0, 2, 3, 1, 1, 1, 3, 2, 2, 3, 0, 3, 0,
+    2, 0, 1, 3, 1, 2, 3, 2, 2, 0, 3, 0, 1, 0, 3, 0, 2, 3, 3, 2, 3, 1, 0, 1,
+    1, 3, 2, 0, 2, 1, 0, 3, 0, 0, 1, 3, 3, 2, 1, 3, 1, 0, 3, 0, 3, 1, 0, 0,
+    0, 3, 2, 0, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
@@ -328,7 +345,11 @@ static int test_ft4_cq_grid_bit_exact()
   uint8_t symbols[FT4_SYMBOL_COUNT];
   enc.ft4_encode("CQ 001 K1ABC CN84", symbols);
   static const uint8_t expected[] = {
-    0,0,1,3,2,1,0,3,3,1,1,2,3,3,0,3,1,2,2,1,0,2,2,2,1,1,3,1,1,1,3,0,2,2,1,0,2,3,1,0,1,1,3,0,0,0,3,0,0,2,3,3,3,2,2,0,1,3,3,0,2,3,0,3,0,1,1,2,3,1,0,1,1,1,1,2,0,1,1,0,2,2,3,3,2,0,2,0,0,3,2,3,0,0,3,1,3,3,2,2,3,2,0,1,0
+    0, 0, 1, 3, 2, 1, 0, 3, 3, 1, 1, 2, 3, 3, 0, 3, 1, 2, 2, 1, 0, 2, 2, 2,
+    1, 1, 3, 1, 1, 1, 3, 0, 2, 2, 1, 0, 2, 3, 1, 0, 1, 1, 3, 0, 0, 0, 3, 1,
+    3, 1, 2, 1, 1, 1, 0, 3, 3, 3, 0, 3, 2, 0, 0, 3, 1, 2, 1, 2, 3, 1, 0, 1,
+    3, 0, 1, 2, 2, 1, 1, 1, 1, 1, 3, 3, 3, 1, 1, 0, 2, 1, 0, 3, 0, 0, 2, 2,
+    2, 1, 3, 2, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
@@ -345,7 +366,11 @@ static int test_ft4_cq_type1_bit_exact()
   uint8_t symbols[FT4_SYMBOL_COUNT];
   enc.ft4_encode("CQ 001 WA9XYZ KA1ABC R FN42", symbols);
   static const uint8_t expected[] = {
-    0,0,1,3,2,1,3,1,3,2,0,2,3,1,2,1,3,2,1,3,1,1,2,2,1,3,3,3,3,0,3,0,3,3,1,0,2,3,3,2,0,3,3,3,3,0,3,3,3,0,3,1,0,3,3,3,0,0,1,3,1,3,1,1,1,3,1,2,3,1,0,0,3,2,1,0,3,3,2,1,0,3,1,0,0,0,1,0,3,0,1,1,0,0,2,1,2,2,2,0,3,2,0,1,0
+    0, 0, 1, 3, 2, 1, 3, 1, 3, 2, 0, 2, 3, 1, 2, 1, 3, 2, 1, 3, 1, 1, 2, 2,
+    1, 3, 3, 3, 3, 0, 3, 0, 3, 3, 1, 0, 2, 3, 3, 2, 0, 3, 3, 3, 3, 0, 3, 2,
+    3, 0, 0, 3, 2, 1, 2, 3, 0, 3, 0, 3, 0, 0, 3, 0, 3, 0, 2, 2, 3, 1, 0, 2,
+    1, 1, 3, 3, 1, 2, 2, 3, 3, 1, 2, 2, 0, 2, 3, 3, 2, 3, 2, 2, 3, 1, 1, 1,
+    3, 3, 0, 1, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
@@ -364,7 +389,11 @@ static int test_ft4_rrr_bit_exact()
   uint8_t symbols[FT4_SYMBOL_COUNT];
   enc.ft4_encode("WA9XYZ KA1ABC RRR", symbols);
   static const uint8_t expected[] = {
-    0,0,1,3,2,3,3,2,1,1,1,1,3,2,3,1,0,1,2,0,0,0,1,2,3,3,2,3,0,2,3,3,1,2,1,0,2,3,0,3,3,0,1,3,3,3,3,1,2,2,0,2,1,0,0,0,3,3,2,2,0,3,0,1,0,3,3,2,3,1,0,3,1,3,3,2,2,1,2,0,3,2,2,1,2,0,3,0,1,0,3,2,0,0,1,3,0,1,1,0,3,2,0,1,0
+    0, 0, 1, 3, 2, 3, 3, 2, 1, 1, 1, 1, 3, 2, 3, 1, 0, 1, 2, 0, 0, 0, 1, 2,
+    3, 3, 2, 3, 0, 2, 3, 3, 1, 2, 1, 0, 2, 3, 0, 3, 3, 0, 1, 3, 3, 3, 3, 0,
+    0, 3, 0, 3, 2, 3, 2, 1, 0, 0, 2, 1, 1, 2, 2, 3, 1, 3, 1, 2, 3, 1, 0, 0,
+    2, 0, 2, 3, 1, 3, 1, 3, 0, 1, 0, 3, 0, 1, 0, 3, 3, 0, 3, 3, 3, 2, 0, 0,
+    0, 2, 3, 0, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
@@ -384,7 +413,11 @@ static int test_ft4_rrr_overlength_bit_exact()
   uint8_t symbols[FT4_SYMBOL_COUNT];
   enc.ft4_encode("WA9XYZ KA1ABC RRRM", symbols);
   static const uint8_t expected[] = {
-    0,0,1,3,2,0,3,1,3,2,2,0,3,1,0,3,2,0,3,2,1,0,3,2,2,3,1,2,1,2,0,1,0,0,1,0,2,3,0,1,1,1,1,2,0,0,3,3,3,1,1,1,3,3,2,0,1,3,2,2,2,3,2,0,3,3,3,2,3,1,0,0,0,0,1,1,0,3,1,0,2,2,1,3,3,0,2,2,0,2,3,3,3,3,3,2,0,3,3,1,3,2,0,1,0
+    0, 0, 1, 3, 2, 0, 3, 1, 3, 2, 2, 0, 3, 1, 0, 3, 2, 0, 3, 2, 1, 0, 3, 2,
+    2, 3, 1, 2, 1, 2, 0, 1, 0, 0, 1, 0, 2, 3, 0, 1, 1, 1, 1, 2, 0, 0, 3, 2,
+    3, 2, 0, 0, 0, 3, 0, 2, 1, 3, 0, 2, 3, 0, 0, 2, 1, 3, 0, 2, 3, 1, 0, 2,
+    2, 3, 3, 2, 2, 1, 1, 2, 0, 1, 2, 3, 3, 3, 0, 2, 3, 2, 1, 0, 1, 3, 0, 1,
+    3, 2, 0, 1, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
@@ -401,7 +434,11 @@ static int test_ft4_rr73_bit_exact()
   uint8_t symbols[FT4_SYMBOL_COUNT];
   enc.ft4_encode("WA9XYZ KA1ABC RR73", symbols);
   static const uint8_t expected[] = {
-    0,0,1,3,2,3,3,2,1,1,1,1,3,2,3,1,0,1,2,0,0,0,1,2,3,3,2,3,0,2,3,3,1,2,1,0,2,3,0,3,3,0,3,0,2,1,3,0,3,3,2,1,3,1,2,3,2,1,1,1,1,3,0,0,2,2,2,2,3,1,0,0,1,2,0,0,0,0,1,0,2,1,3,3,1,2,2,3,3,3,0,0,3,3,0,1,2,1,2,2,3,2,0,1,0
+    0, 0, 1, 3, 2, 3, 3, 2, 1, 1, 1, 1, 3, 2, 3, 1, 0, 1, 2, 0, 0, 0, 1, 2,
+    3, 3, 2, 3, 0, 2, 3, 3, 1, 2, 1, 0, 2, 3, 0, 3, 3, 0, 3, 0, 2, 1, 3, 0,
+    2, 3, 3, 0, 1, 3, 1, 0, 0, 3, 3, 3, 2, 2, 2, 1, 1, 1, 2, 2, 3, 1, 0, 3,
+    1, 1, 2, 3, 0, 1, 0, 0, 2, 3, 2, 2, 1, 3, 1, 2, 2, 3, 2, 0, 2, 2, 0, 2,
+    1, 1, 2, 3, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
@@ -418,12 +455,85 @@ static int test_ft4_73_bit_exact()
   uint8_t symbols[FT4_SYMBOL_COUNT];
   enc.ft4_encode("WA9XYZ KA1ABC 73", symbols);
   static const uint8_t expected[] = {
-    0,0,1,3,2,3,3,2,1,1,1,1,3,2,3,1,0,1,2,0,0,0,1,2,3,3,2,3,0,2,3,3,1,2,1,0,2,3,0,3,3,0,1,3,2,0,3,1,3,3,2,0,0,3,1,0,3,2,2,2,1,1,3,0,1,2,3,2,3,1,0,0,0,3,3,0,1,0,2,1,2,0,2,3,2,3,1,2,1,3,1,1,3,2,3,2,2,1,1,0,3,2,0,1,0
+    0, 0, 1, 3, 2, 3, 3, 2, 1, 1, 1, 1, 3, 2, 3, 1, 0, 1, 2, 0, 0, 0, 1, 2,
+    3, 3, 2, 3, 0, 2, 3, 3, 1, 2, 1, 0, 2, 3, 0, 3, 3, 0, 1, 3, 2, 0, 3, 1,
+    2, 0, 0, 3, 2, 2, 1, 1, 0, 2, 2, 1, 0, 1, 2, 2, 1, 3, 0, 2, 3, 1, 0, 1,
+    0, 1, 0, 0, 3, 0, 2, 3, 1, 0, 1, 2, 0, 2, 0, 0, 1, 3, 1, 0, 1, 0, 0, 2,
+    3, 0, 0, 3, 3, 2, 0, 1, 0
   };
   for (int i = 0; i < FT4_SYMBOL_COUNT; i++)
     if (symbols[i] != expected[i]) return 1;
   return 0;
 #endif
+}
+
+// ---------------------------------------------------------------------------
+// Independent CRC-14 check for FT8/FT4. This deliberately does NOT reuse the
+// library's crc14.c: it is a straight port of ft8_lib's ftx_compute_crc()
+// (poly 0x2757, init 0, over 77 payload bits + 5 zero bits = 82 bits), which
+// is what WSJT-X's decoder checks. The bits are recovered from the generated
+// TONES (inverse Gray map, FT4 de-whitening is not needed because the CRC is
+// computed over the whitened payload), so this catches any CRC mistake that
+// self-generated "expected" vectors would silently bake in.
+// See docs/FT8_FT4_CRC_BUG.md.
+// ---------------------------------------------------------------------------
+static uint16_t ref_ft_crc14(const uint8_t *bits77)
+{
+  uint16_t r = 0;
+  for (int i = 0; i < 82; i++) {
+    uint8_t b = (i < 77) ? bits77[i] : 0;
+    r ^= (uint16_t)b << 13;
+    r = (r & 0x2000) ? (uint16_t)((r << 1) ^ 0x2757) : (uint16_t)(r << 1);
+    r &= 0x3fff;
+  }
+  return r;
+}
+
+static int ft_crc_ok(const uint8_t *bits)
+{
+  uint16_t got = 0;
+  for (int i = 77; i < 91; i++) got = (uint16_t)((got << 1) | bits[i]);
+  return ref_ft_crc14(bits) == got;
+}
+
+static int test_ft_crc_independent()
+{
+  static const char *msgs[] = {
+    "TNX 73 GL", "HELLO WORLD", "123456789ABCDEF012", "CQ NT7S AA00",
+#ifdef JTENCODE_FULL_PACKMSG
+    "WA9XYZ KA1ABC R FN42", "PA3XYZ/P GM4ABC/P R JO22", "K1ABC W9XYZ -10",
+    "WA9XYZ KA1ABC RR73",
+#endif
+  };
+  static const uint8_t inv8[8] = {0, 1, 3, 2, 6, 4, 5, 7};  // inverse of {0,1,3,2,5,6,4,7}
+  static const uint8_t inv4[4] = {0, 1, 3, 2};              // inverse of {0,1,3,2}
+  JTEncode enc;
+  int bad = 0;
+  for (unsigned k = 0; k < sizeof(msgs) / sizeof(msgs[0]); k++) {
+    uint8_t sym[FT4_SYMBOL_COUNT];
+    uint8_t bits[174];
+    int n = 0;
+
+    enc.ft8_encode(msgs[k], sym);
+    for (int i = 0; i < FT8_SYMBOL_COUNT; i++) {
+      if ((i >= 7 && i < 36) || (i >= 43 && i < 72)) {
+        uint8_t v = inv8[sym[i] & 7];
+        bits[n++] = (v >> 2) & 1; bits[n++] = (v >> 1) & 1; bits[n++] = v & 1;
+      }
+    }
+    if (n != 174 || !ft_crc_ok(bits)) { printf("FT8 CRC wrong: %s\n", msgs[k]); bad = 1; }
+
+    n = 0;
+    enc.ft4_encode(msgs[k], sym);
+    for (int i = 0; i < FT4_SYMBOL_COUNT; i++) {
+      if ((i >= 5 && i < 34) || (i >= 38 && i < 67) || (i >= 71 && i < 100)) {
+        uint8_t v = inv4[sym[i] & 3];
+        bits[n++] = (v >> 1) & 1; bits[n++] = v & 1;
+      }
+    }
+    if (n != 174 || !ft_crc_ok(bits)) { printf("FT4 CRC wrong: %s\n", msgs[k]); bad = 1; }
+  }
+  return bad;
 }
 
 static int test_wspr_callsign_strcpy_overflow()
@@ -629,7 +739,8 @@ static void print_evidence(const char *err_file)
         strstr(line, "leaked") || strstr(line, "sentinel") ||
         strstr(line, "terminator") || strstr(line, "grid[6]") ||
         strstr(line, "grid =") || strstr(line, "expected 'CN84kh'") ||
-        strstr(line, "callsign") || strstr(line, "power")) {
+        strstr(line, "callsign") || strstr(line, "power") ||
+        strstr(line, "CRC wrong")) {
       if (n && line[n - 1] == '\n') line[n - 1] = 0;
       printf("       | %s\n", line);
       break;
@@ -663,6 +774,7 @@ int main()
     {"ft4_73_bit_exact",               "ft4_encode 73 report bit-exact (WA9XYZ KA1ABC 73)", test_ft4_73_bit_exact},
     {"ft4_frame_structure",           "ft4_encode: 105 symbols, tones<=3, ramps+Costas placement", test_ft4_frame_structure},
     {"ft4_bit_exact",                 "ft4_encode bit-exact vs WSJT-X reference (TNX 73 GL)",  test_ft4_bit_exact},
+    {"ft_crc_independent",            "FT8/FT4 CRC-14 matches independent ft8_lib CRC",        test_ft_crc_independent},
     {"wspr_callsign_strcpy_overflow", "wspr_encode strcpy into 13-byte call_ buffer",         test_wspr_callsign_strcpy_overflow},
     {"wspr_type3_missing_close_bracket", "WSPR Type 3 missing '>' - UB strncpy",               test_wspr_type3_missing_close_bracket},
     {"wspr_type2_long_prefix",       "WSPR Type 2 >3-char prefix overflows 4-byte prefix",    test_wspr_type2_long_prefix},

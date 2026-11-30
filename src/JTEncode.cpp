@@ -1496,10 +1496,17 @@ void JTEncode::ft8_encode(uint8_t* codeword, uint8_t* symbols)
 		}
 	}
 
-	// Augmented CRC: apply crc_finalize to the update result.
-	// (The previous code passed the init crc to crc_finalize, making the
-	//  finalize call dead code and leaving ncrc14 as the non-augmented CRC.)
-	ncrc14 = crc_finalize(&crc_cfg, crc_update(&crc_cfg, crc, (unsigned char *)i1_msg_bytes, 12));
+	// CRC-14 (poly 0x2757) as WSJT-X computes it: boost::augmented_crc over
+	// the 96-bit buffer (77 payload bits + 19 zero bits), which equals a
+	// plain CRC of the first 82 bits (ft8_lib ftx_compute_crc(msg, 82)).
+	//
+	// crc_update() is the pycrc bit-by-bit algorithm: it shifts the data
+	// bits straight into the register with no implicit zero augmentation,
+	// so running it over the zero-padded buffer already IS the augmented
+	// CRC. Do NOT call crc_finalize() here: it shifts 14 more zero bits
+	// through the register and yields a CRC that WSJT-X rejects, so every
+	// FT8/FT4 frame fails to decode.
+	ncrc14 = crc_update(&crc_cfg, crc, (unsigned char *)i1_msg_bytes, 12);
 
 	for(i = 0; i < 14; ++i)
 	{
