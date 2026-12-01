@@ -388,7 +388,6 @@ static int pack77_1(int nwords, int nw[19], char w[19][13], int &i3, int &n3, ui
   if (nwords != 2) {
     const char *wlast = w[nwords - 1];
     char c1 = wlast[0];
-    char c2 = (len_trim(wlast, 13) >= 2) ? wlast[1] : ' ';
     bool is_grid4_last = is_grid4(wlast);
     bool is_report_plus = (c1 == '+' || c1 == '-');
     bool is_report_rplus = (strncmp(wlast, "R+", 2) == 0 || strncmp(wlast, "R-", 2) == 0);
@@ -532,7 +531,7 @@ static int hex2int_impl(char ch) {
 
 static void ft_message_prep_impl(char *message) {
   char temp_msg[14];
-  snprintf(temp_msg, 14, "%13s", message);
+  snprintf(temp_msg, sizeof(temp_msg), "%13.13s", message);
   for (int i = 0; i < 13; i++) {
     if (temp_msg[i] >= 'a' && temp_msg[i] <= 'z') temp_msg[i] = to_upper(temp_msg[i]);
   }
@@ -575,7 +574,7 @@ static int telemetry_pack(char *message, uint8_t c[77], int &i3, int &n3) {
   if (ntel1 >= (1 << 23)) return -1;
 
   char temp_msg[19];
-  snprintf(temp_msg, 19, "%18s", c18);
+  snprintf(temp_msg, sizeof(temp_msg), "%18.18s", c18);
   for (i = 0; i < 18; i++) temp_msg[i] = to_upper(temp_msg[i]);
   strncpy(message, temp_msg, 18);
   message[18] = 0;
@@ -623,6 +622,7 @@ static void free_text_pack(char *message, uint8_t c[77], int &i3, int &n3) {
 
   for (i = 0; i < 13; ++i) {
     x = ft_code_impl(message[i]);
+    if (x == 255) x = 0;  // match packtext77: unknown character -> blank
     // mult: ireg = 42 * qa + carry
     ireg = 0;
     for (j = 0; j < 9; ++j) {

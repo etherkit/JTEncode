@@ -725,7 +725,7 @@ void JTEncode::ft_message_prep(char * message)
   uint8_t i;
   char temp_msg[14];
 
-  snprintf(temp_msg, 14, "%13s", message);
+  snprintf(temp_msg, sizeof(temp_msg), "%13.13s", message);
 
   // Convert all chars to uppercase
   for(i = 0; i < 13; i++)
@@ -1250,7 +1250,7 @@ void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 
 		memset(c18, 0, 19);
 		memmove(c18, message, i0 + 1);
-		snprintf(temp_msg, 19, "%18s", c18);
+		snprintf(temp_msg, sizeof(temp_msg), "%18.18s", c18);
 
 		// Convert all chars to uppercase
 	    for(i = 0; i < strlen(temp_msg); i++)
@@ -1313,6 +1313,7 @@ void JTEncode::ft8_bit_packing(char* message, uint8_t* codeword)
 		for(i = 0; i < 13; ++i)
 		{
 			x = ft_code(message[i]);
+			if (x == 255) x = 0;  // match packtext77: unknown character -> blank
 
 			// mult
 			ireg = 0;
