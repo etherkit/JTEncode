@@ -812,36 +812,18 @@ void JTEncode::wspr_message_prep(char * call, char * loc, int8_t dbm)
   memset(locator, 0, sizeof(locator));
   strncpy(locator, loc, sizeof(locator) - 1);
 
-	// Power level validation
-	// Only certain increments are allowed
+	// Power level normalization
+	// WSJT-X clamps to 0..60 and maps invalid powers with the `nu` table.
+	if(dbm < 0)
+	{
+		dbm = 0;
+	}
 	if(dbm > 60)
 	{
 		dbm = 60;
 	}
-	if(dbm < -30)
-	{
-		dbm = -30;
-	}
-  const uint8_t VALID_DBM_SIZE = 28;
-  const int8_t valid_dbm[VALID_DBM_SIZE] =
-    {-30, -27, -23, -20, -17, -13, -10, -7, -3, 
-     0, 3, 7, 10, 13, 17, 20, 23, 27, 30, 33, 37, 40,
-     43, 47, 50, 53, 57, 60};
-  for(i = 0; i < VALID_DBM_SIZE; i++)
-  {
-    if(dbm == valid_dbm[i])
-    {
-      power = dbm;
-    }
-  }
-  // If we got this far, we have an invalid power level, so we'll round down
-  for(i = 1; i < VALID_DBM_SIZE; i++)
-  {
-    if(dbm < valid_dbm[i] && dbm >= valid_dbm[i - 1])
-    {
-      power = valid_dbm[i - 1];
-    }
-  }
+	static const int8_t nu[10] = {0, -1, 1, 0, -1, 2, 1, 0, -1, 1};
+	power = dbm + nu[dbm % 10];
 }
 
 void JTEncode::jt65_bit_packing(char * message, uint8_t * c)
