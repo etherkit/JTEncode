@@ -329,6 +329,30 @@ static int test_de_prefix_not_telemetry()
 #endif
 }
 
+static int test_ft4_free_text_invalid_char()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  char buf[37];
+  memset(buf, 0, sizeof(buf));
+  strncpy(buf, "A!", 36);
+  uint8_t c[77];
+  memset(c, 0, sizeof(c));
+  UpstreamPack77::upstream_pack77(buf, c);
+  // Independent Fortran packtext77 reference: invalid char maps to code 0
+  // (blank), so "A!" packs as "A " plus 11 blanks.
+  static const uint8_t expected[] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0
+  };
+  for (int i = 0; i < 77; i++) if (c[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
 static int test_ft4_type12_type2_bit_exact()
 {
 #ifndef JTENCODE_FULL_PACKMSG
@@ -804,6 +828,7 @@ int main()
     {"ft8_type12_bit_exact",           "ft8_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft8_type12_bit_exact},
     {"ft4_type12_bit_exact",           "ft4_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft4_type12_bit_exact},
     {"ft4_de_prefix_not_telemetry",    "upstream_pack77: DE-prefixed message stays Type 1 (not telemetry)", test_de_prefix_not_telemetry},
+    {"ft4_free_text_invalid_char",       "upstream_pack77: invalid free-text character maps to code 0 (Fortran packtext77 behavior)", test_ft4_free_text_invalid_char},
     {"ft4_type12_type2_bit_exact",     "ft4_encode Type 2 bit-exact vs WSJT-X reference (PA3XYZ/P GM4ABC/P R JO22)", test_ft4_type12_type2_bit_exact},
     {"ft4_cq_prefix_bit_exact",        "ft4_encode CQ-prefixed Type 1 bit-exact (CQ NT7S AA00)", test_ft4_cq_prefix_bit_exact},
     {"ft4_cq_grid_bit_exact",          "ft4_encode CQ + grid bit-exact (CQ 001 K1ABC CN84)", test_ft4_cq_grid_bit_exact},
