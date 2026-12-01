@@ -255,8 +255,8 @@ Public Methods
  *
  * call - Callsign (12 characters maximum).
  * loc - Maidenhead grid locator (6 characters maximum).
- * dbm - Output power in dBm. Valid range is -30 to 60 dBm; values are rounded
- *  down to the nearest valid power level.
+ * dbm - Output power in dBm. Values are clamped to the WSPR range 0 to 60
+ *  dBm, then normalized to a sendable power using WSJT-X's `nu` table.
  * symbols - Array of channel symbols to transmit returned by the method.
  *  Ensure that you pass a uint8_t array of at least size WSPR_SYMBOL_COUNT to the method.
  *
