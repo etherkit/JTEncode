@@ -377,6 +377,23 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
+* v1.5.1
+
+    * WSPR power normalization now follows the WSJT-X `ndbm + nu(mod(ndbm, 10))` table
+      after clamping to 0..60, instead of rounding invalid powers down through the old
+      `valid_dbm` table.
+    * Full packmsg prefix parsing is bounds-checked (`getpfx1()`), avoiding a one-byte
+      stack overflow for slash-prefix inputs.
+    * Free-text packing maps invalid characters to code 0 in both compact and full paths,
+      matching Fortran `packtext77`.
+    * Example beacon sketches limit pre-transmission WiFi reconnect time so reconnect
+      cannot overrun the NTP-aligned transmit slot.
+    * Fixed the suffix-parse precedence warning, made bounded `snprintf` precision
+      explicit, removed unused `trim_len`/`grid2k`, and made the RS symbol-size sign
+      compare explicit.
+    * Added regression tests for invalid free-text characters and overlong prefix cases;
+      the harness runs 36 checks.
+
 * v1.5.0
 
     * Add FT4 support (issue #37): 105-symbol FT4 encoder (4 tones at 20.833 Hz spacing,
