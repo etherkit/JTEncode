@@ -329,6 +329,30 @@ static int test_de_prefix_not_telemetry()
 #endif
 }
 
+static int test_ft4_free_text_invalid_char()
+{
+#ifndef JTENCODE_FULL_PACKMSG
+  return 0;
+#else
+  char buf[37];
+  memset(buf, 0, sizeof(buf));
+  strncpy(buf, "A!", 36);
+  uint8_t c[77];
+  memset(c, 0, sizeof(c));
+  UpstreamPack77::upstream_pack77(buf, c);
+  // Independent Fortran packtext77 reference: invalid char maps to code 0
+  // (blank), so "A!" packs as "A " plus 11 blanks.
+  static const uint8_t expected[] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0
+  };
+  for (int i = 0; i < 77; i++) if (c[i] != expected[i]) return 1;
+  return 0;
+#endif
+}
+
 static int test_ft4_type12_type2_bit_exact()
 {
 #ifndef JTENCODE_FULL_PACKMSG
@@ -641,13 +665,18 @@ static int test_wspr_invalid_power_uninitialized()
     printf("power still at sentinel -1 for dbm=-100\n");
     return 1;
   }
+  if (enc.power != 0) {
+    printf("power = %d for dbm=-100 (expected 0 from WSJT-X clamping)\n", (int)enc.power);
+    return 1;
+  }
 
-  // Rounding: dbm=55 must round down to 53 (nearest valid power below)
+  // WSJT-X normalizes invalid powers with `nu`, not simple round-down.
+  // dbm=55 mod10=5 -> nu[5]=2 -> 57.
   JTEncode enc2;
   enc2.power = -1;
   enc2.wspr_encode("NT7S", "CN85", 55, symbols);
-  if (enc2.power != 53) {
-    printf("power = %d for dbm=55 (expected 53)\n", (int)enc2.power);
+  if (enc2.power != 57) {
+    printf("power = %d for dbm=55 (expected 57)\n", (int)enc2.power);
     return 1;
   }
 
@@ -659,6 +688,26 @@ static int test_wspr_invalid_power_uninitialized()
     printf("power = %d for dbm=60 (expected 60)\n", (int)enc3.power);
     return 1;
   }
+
+  // Other `nu` normalization cases that diverged from round-down table.
+  static const struct { int dbm; int expected; } nu_cases[] = {
+    {39, 40},
+    {49, 50},
+    {61, 60},
+    {-1, 0},
+    {-28, 0},
+  };
+  for (size_t i = 0; i < sizeof(nu_cases) / sizeof(nu_cases[0]); i++) {
+    JTEncode e;
+    e.power = -1;
+    e.wspr_encode("NT7S", "CN85", (int8_t)nu_cases[i].dbm, symbols);
+    if (e.power != nu_cases[i].expected) {
+      printf("power = %d for dbm=%d (expected %d)\n",
+             (int)e.power, nu_cases[i].dbm, nu_cases[i].expected);
+      return 1;
+    }
+  }
+
   return 0;
 }
 
@@ -804,6 +853,7 @@ int main()
     {"ft8_type12_bit_exact",           "ft8_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft8_type12_bit_exact},
     {"ft4_type12_bit_exact",           "ft4_encode Type 1/2 bit-exact vs WSJT-X reference (WA9XYZ KA1ABC R FN42)", test_ft4_type12_bit_exact},
     {"ft4_de_prefix_not_telemetry",    "upstream_pack77: DE-prefixed message stays Type 1 (not telemetry)", test_de_prefix_not_telemetry},
+    {"ft4_free_text_invalid_char",       "upstream_pack77: invalid free-text character maps to code 0 (Fortran packtext77 behavior)", test_ft4_free_text_invalid_char},
     {"ft4_type12_type2_bit_exact",     "ft4_encode Type 2 bit-exact vs WSJT-X reference (PA3XYZ/P GM4ABC/P R JO22)", test_ft4_type12_type2_bit_exact},
     {"ft4_cq_prefix_bit_exact",        "ft4_encode CQ-prefixed Type 1 bit-exact (CQ NT7S AA00)", test_ft4_cq_prefix_bit_exact},
     {"ft4_cq_grid_bit_exact",          "ft4_encode CQ + grid bit-exact (CQ 001 K1ABC CN84)", test_ft4_cq_grid_bit_exact},
@@ -820,7 +870,7 @@ int main()
     {"wspr_type2_long_prefix",       "WSPR Type 2 >3-char prefix overflows 4-byte prefix",    test_wspr_type2_long_prefix},
     {"wspr_type2_long_base_call",    "WSPR Type 2 >6-char base call overflows 7-byte base_call", test_wspr_type2_long_base_call},
     {"latlon_not_terminated",        "latlon_to_grid: unterminated + wrong grid",             test_latlon_not_terminated},
-    {"wspr_invalid_power_uninitialized", "wspr_message_prep: uninit for dbm<-30 + wrong rounding", test_wspr_invalid_power_uninitialized},
+    {"wspr_invalid_power_uninitialized", "wspr_message_prep: power clamped and normalized by WSJT-X `nu` table", test_wspr_invalid_power_uninitialized},
     {"wspr_callsign_not_terminated", "wspr_encode leaves callsign member unterminated",       test_wspr_callsign_not_terminated},
     {"rs_inst_leak",                 "constructor allocates rs_inst; no destructor frees it", test_rs_inst_leak},
     {"wspr_one_char_prefix",  "WSPR 1-char prefix right-aligned into 3-char field",  test_wspr_one_char_prefix},

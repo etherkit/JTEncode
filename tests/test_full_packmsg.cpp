@@ -51,6 +51,8 @@ int main()
   check("NT7S K1ABC/1P CN84", 6);  // plain callsign + suffix -> free text
   check("NT7S K1ABC -45", 1);      // extended report (-45)
   check("NT7S K1ABC/X CN84", 6);   // unparseable suffix -> free text
+  check("ABCDE/FGHIJ CN84", 6); // >4-char prefix stays free text / no buffer overflow
+  check("ABCDEF/GHIJK CN84", 6); // >4-char prefix and >3-char suffix -> free text
   check("NT7S K1ABC", 1);          // standard message without grid
 
   // dat-byte regression check: standard message must match the

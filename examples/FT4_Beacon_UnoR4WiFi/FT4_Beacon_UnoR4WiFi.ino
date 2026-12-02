@@ -160,6 +160,8 @@ static const char *MSG_STRINGS[MSG_COUNT] = {
 // Re-sync NTP shortly before each transmission (if the last sync is older
 // than this) so the board's millis() drift since the last sync stays small.
 #define PRE_TX_SYNC_MS  15000UL
+#define NTP_SYNC_MAX_MS 5000UL
+#define RECONNECT_SAFETY_MS 1000UL
 
 // ---- Objects ------------------------------------------------------------------
 Si5351 si5351;
@@ -280,7 +282,7 @@ unsigned long now()
 }
 
 // ---- WiFi ----------------------------------------------------------------------
-bool connectWiFi()
+bool connectWiFi(uint64_t max_ms)
 {
   Serial.print("Connecting to WiFi: ");
   Serial.println(SECRET_SSID);
@@ -294,7 +296,7 @@ bool connectWiFi()
   WiFi.begin(SECRET_SSID, SECRET_PASS);
 
   unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && (millis() - start) < 60000UL)
+  while (WiFi.status() != WL_CONNECTED && (uint64_t)(millis() - start) < max_ms)
   {
     delay(500);
   }
@@ -311,6 +313,11 @@ bool connectWiFi()
 
   Serial.println("WiFi connection failed");
   return false;
+}
+
+bool connectWiFi()
+{
+  return connectWiFi(60000ULL);
 }
 
 // ---- Time formatting ------------------------------------------------------------
@@ -519,9 +526,12 @@ void loop()
     {
       if (WiFi.status() != WL_CONNECTED)
       {
-        // WiFi dropped: reconnect and re-sync; the slot target is unchanged
-        // (the local clock keeps running from millis() in the meantime).
-        connectWiFi();
+        // WiFi dropped: reconnect within a budget that leaves room for the
+        // following NTP resync before the transmit slot.
+        uint64_t budget = remaining > (NTP_SYNC_MAX_MS + RECONNECT_SAFETY_MS)
+            ? remaining - NTP_SYNC_MAX_MS - RECONNECT_SAFETY_MS
+            : 0;
+        connectWiFi(budget);
         syncTime();
         continue;
       }

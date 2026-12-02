@@ -114,9 +114,6 @@ static int my_atoi(const char *s) {
   return 0;
 }
 
-static int trim_len(const char *s) {  // trim trailing blanks
-  return len_trim(s);
-}
 
 // fmtmsg: uppercase, collapse multiple blanks into one, find last non-blank
 static void fmtmsg(char *msg, int &iz) {
@@ -182,15 +179,6 @@ static void deg2grid(double dlong0, double dlat, char *grid) {
   grid[6] = 0;
 }
 
-// grid2k / k2grid (for the prefix-derived grid path)
-static void grid2k(const char *grid6, int &k) {
-  double dlong, dlat;
-  grid2deg(grid6, dlong, dlat);
-  int nlong = (int)(dlong + 0.5);
-  int nlat = (int)(dlat + 0.5);
-  k = 0;
-  if (nlat >= 85) k = 5 * (nlong + 179) / 2 + nlat - 84;
-}
 
 static void k2grid(int k, char *grid) {
   int nlong = 2 * (int)((k - 1) / 5 % 90) - 179;
@@ -246,7 +234,7 @@ static void packcall(const char *callsign, uint32_t &ncall, bool &text) {
   int n1 = 0, n2 = 0, n3 = 0, n4 = 0, n5 = 0, n6 = 0;
   if ((tmp[0] >= 'A' && tmp[0] <= 'Z') || tmp[0] == ' ') n1 = 1;
   if (tmp[0] >= '0' && tmp[0] <= '9') n1 = 1;
-  if ((tmp[1] >= 'A' && tmp[1] <= 'Z') || tmp[1] >= '0' && tmp[1] <= '9') n2 = 1;
+  if ((tmp[1] >= 'A' && tmp[1] <= 'Z') || (tmp[1] >= '0' && tmp[1] <= '9')) n2 = 1;
   if (tmp[2] >= '0' && tmp[2] <= '9') n3 = 1;
   if ((tmp[3] >= 'A' && tmp[3] <= 'Z') || tmp[3] == ' ') n4 = 1;
   if ((tmp[4] >= 'A' && tmp[4] <= 'Z') || tmp[4] == ' ') n5 = 1;
@@ -353,15 +341,20 @@ static void getpfx1(char *callsign, int &k, int &nv2) {
   int islash = 0;
   for (int i = 0; i < iz; i++) if (orig[i] == '/') { islash = i + 1; break; }  // 1-indexed
 
-  if (islash > 0 && islash <= iz - 4) {
-    // Add-on prefix
+  int prefix_len = islash > 0 ? islash - 1 : 0;
+  int suffix_len = islash > 0 ? iz - islash : 0;
+
+  if (islash > 0 && prefix_len <= 4 && islash <= iz - 4) {
+    // Add-on prefix. pfx_table entries are four real characters; do not
+    // write a terminating NUL outside the four-character entry area.
     char c[5] = {' ', ' ', ' ', ' ', ' '};
-    strncpy(c, orig, islash - 1);
-    c[islash - 1] = 0;
-    // trim trailing blanks from c
-    int cl = len_trim(c);
+    for (int i = 0; i < prefix_len; i++) c[i] = orig[i];
+    int cl = prefix_len;
     for (int i = 0; i < 339; i++) {
-      char entry[5] = {(char)UPF_READ_BYTE(&pfx_table[i * 4 + 0]), (char)UPF_READ_BYTE(&pfx_table[i * 4 + 1]), (char)UPF_READ_BYTE(&pfx_table[i * 4 + 2]), (char)UPF_READ_BYTE(&pfx_table[i * 4 + 3]), 0};
+      char entry[5] = {(char)UPF_READ_BYTE(&pfx_table[i * 4 + 0]),
+                       (char)UPF_READ_BYTE(&pfx_table[i * 4 + 1]),
+                       (char)UPF_READ_BYTE(&pfx_table[i * 4 + 2]),
+                       (char)UPF_READ_BYTE(&pfx_table[i * 4 + 3]), 0};
       int el = len_trim(entry);
       if (el == cl) {
         bool match = true;
@@ -371,17 +364,16 @@ static void getpfx1(char *callsign, int &k, int &nv2) {
     }
     if (nv2 == 2) {
       // rebuild callsign to the part after the slash
-      memmove(callsign, &orig[islash], iz - islash);
-      callsign[iz - islash] = 0;
+      memmove(callsign, &orig[islash], suffix_len);
+      callsign[suffix_len] = 0;
       return;
     }
     // custom addpfx (k=449) — no custom prefix table here; fall through
     // to the generic path (Fortran: k stays 0, nv2 stays 1).
-  } else if (islash > 0 && islash == iz - 1) {
+  } else if (islash > 0 && suffix_len == 1) {
     // Add-on suffix
     char c[4] = {' ', ' ', ' ', ' '};
-    strncpy(c, &orig[islash], iz - islash);
-    c[iz - islash] = 0;
+    c[0] = orig[islash];
     for (int i = 0; i < 12; i++) {
       if ((char)UPF_READ_BYTE(&sfx_table[i]) == c[0]) { k = 400 + i + 1; nv2 = 3; break; }
     }
@@ -394,16 +386,9 @@ static void getpfx1(char *callsign, int &k, int &nv2) {
   }
 
   if (islash > 0 && k == 0) {
-    // prefix/suffix encoded as 1-3 chars
-    char lof[5] = {' ', ' ', ' ', ' ', ' '};
-    strncpy(lof, orig, islash - 1);
-    lof[islash - 1] = 0;
-    char rof[5] = {' ', ' ', ' ', ' ', ' '};
-    strncpy(rof, &orig[islash], iz - islash);
-    rof[iz - islash] = 0;
-
-    int llof = len_trim(lof);
-    int lrof = len_trim(rof);
+    // prefix/suffix encoded as 1-4 prefix chars or 1-3 suffix chars
+    int llof = prefix_len;
+    int lrof = suffix_len;
     bool ispfx = (llof > 0 && llof <= 4);
     bool issfx = (lrof > 0 && lrof <= 3);
     bool invalid = !(ispfx || issfx);
@@ -422,14 +407,19 @@ static void getpfx1(char *callsign, int &k, int &nv2) {
       return;
     }
 
+    char lof[5] = {' ', ' ', ' ', ' ', ' '};
+    char rof[5] = {' ', ' ', ' ', ' ', ' '};
+    for (int i = 0; i < llof && i < 4; i++) lof[i] = orig[i];
+    for (int i = 0; i < lrof && i < 3; i++) rof[i] = orig[islash + i];
+
     if (ispfx) {
       int kk = 0;
       for (int i = 0; i < 4; i++) kk = 37 * kk + nchar(lof[i]);
       k = kk;
       nv2 = 4;
       // rebuild callsign to the part after the slash
-      memmove(callsign, &orig[islash], iz - islash);
-      callsign[iz - islash] = 0;
+      memmove(callsign, &orig[islash], suffix_len);
+      callsign[suffix_len] = 0;
     }
     if (issfx) {
       int kk = 0;
