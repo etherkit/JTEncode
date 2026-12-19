@@ -33,6 +33,7 @@
 #include <stdint.h>
 
 #include "JTEncode_pgmspace.h"
+#include "ohf_deep_encode.h"
 
 #define JT65_SYMBOL_COUNT                   126
 #define JT9_SYMBOL_COUNT                    85
@@ -40,6 +41,10 @@
 #define WSPR_SYMBOL_COUNT                   162
 #define FT8_SYMBOL_COUNT                    79
 #define FT4_SYMBOL_COUNT                    105
+#define OHFD_SYMBOL_COUNT                   OHFD_TOTAL_SYMBOLS
+#define OHFD30_SYMBOL_COUNT                 OHFD_TOTAL_SYMBOLS
+#define OHFD60_SYMBOL_COUNT                 OHFD_TOTAL_SYMBOLS
+#define OHFD120_SYMBOL_COUNT                OHFD_TOTAL_SYMBOLS
 
 // ---------------------------------------------------------------------------
 // Message encoding path
@@ -71,6 +76,7 @@
 #define WSPR_BIT_COUNT                      162
 #define FT8_BIT_COUNT		                174
 #define FT4_BIT_COUNT		                174
+#define OHFD_BIT_COUNT                      OHFD_CODE_BITS
 
 // Define the structure of a varicode table
 typedef struct fsq_varicode
@@ -248,8 +254,20 @@ public:
   void fsq_dir_encode(const char *, const char *, const char, const char *, uint8_t *);
   void ft8_encode(const char *, uint8_t *);
   void ft4_encode(const char *, uint8_t *);
+  int ohfd_encode(const ohfd_frame_t *, uint8_t, uint8_t *);
+  int ohfd30_encode(const ohfd_frame_t *, uint8_t *);
+  int ohfd60_encode(const ohfd_frame_t *, uint8_t *);
+  int ohfd120_encode(const ohfd_frame_t *, uint8_t *);
+  int ohfd30_encode(const char *, const char *, int8_t, uint8_t *,
+                    uint8_t ssid = 0, uint8_t seq = 0, uint8_t caps = 0, const char *tag = NULL);
+  int ohfd60_encode(const char *, const char *, int8_t, uint8_t *,
+                    uint8_t ssid = 0, uint8_t seq = 0, uint8_t caps = 0, const char *tag = NULL);
+  int ohfd120_encode(const char *, const char *, int8_t, uint8_t *,
+                     uint8_t ssid = 0, uint8_t seq = 0, uint8_t caps = 0, const char *tag = NULL);
   void latlon_to_grid(float, float, char*);
 private:
+  int ohfd_beacon_encode(const char *, const char *, int8_t, uint8_t, uint8_t *,
+                         uint8_t, uint8_t, uint8_t, const char *);
   uint8_t jt_code(char);
   uint8_t ft_code(char);
   uint8_t wspr_code(char);

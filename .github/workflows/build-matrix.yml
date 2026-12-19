@@ -71,9 +71,18 @@ jobs:
             enc.jt9_encode("NT7S", symbols);
             enc.jt4_encode("NT7S", symbols);
             enc.ft8_encode("NT7S", symbols);
+            enc.ft4_encode("NT7S", symbols);
             enc.wspr_encode("NT7S", "CN84", 10, symbols);
             enc.fsq_encode("NT7S", "HELLO", symbols);
             enc.fsq_dir_encode("NT7S", "CN84", ' ', "TEST", symbols);
+            enc.ohfd30_encode("NT7S", "CN85kc", 10, symbols, 0, 3, OHFD_CAP_QRP, "POTA!");
+            enc.ohfd60_encode("NT7S", "CN85kc", 10, symbols);
+            enc.ohfd120_encode("NT7S", "CN85kc", 10, symbols);
+
+            uint64_t p38 = 0;
+            ohfd_payload_short_text(1, "US3186", &p38);
+            ohfd_frame_t frame = { "NT7S", 0, "CN85kc", 10, 1, OHFD_SCHEMA_SHORT_TEXT, p38 };
+            enc.ohfd_encode(&frame, OHFD_TIER_60, symbols);
 
             char grid[7];
             enc.latlon_to_grid(44.5, -122.5, grid);
@@ -98,3 +107,4 @@ jobs:
           grep -q "src/JTEncode.cpp" build.log
           grep -q "src/crc14.c" build.log
           grep -q "src/nhash.c" build.log
+          grep -q "src/ohf_deep_encode.c" build.log

@@ -517,6 +517,105 @@ void JTEncode::ft4_encode(const char * msg, uint8_t * symbols)
 }
 
 /*
+ * ohfd_encode(const ohfd_frame_t * frame, uint8_t tier, uint8_t * symbols)
+ *
+ * Encodes an open-hf-2800 deep-SNR OHFD frame (schema 0..7) for the specified
+ * duration tier (OHFD_TIER_30, OHFD_TIER_60, or OHFD_TIER_120) into 172
+ * continuous-phase 8-FSK channel symbols in [0..7].
+ *
+ * frame - Pointer to populated ohfd_frame_t (use ohfd_payload_* helpers to
+ *   build frame->payload38 for schemas 0..6, or set raw 38-bit payload for schema 7).
+ * tier - OHFD_TIER_30 (0), OHFD_TIER_60 (1), or OHFD_TIER_120 (2).
+ * symbols - Array of channel symbols to transmit returned by the method.
+ *   Ensure that you pass a uint8_t array of at least size OHFD_SYMBOL_COUNT (172).
+ *
+ * Returns OHFD_OK (0) on success, or a negative OHFD_ERR_* code on invalid input.
+ */
+int JTEncode::ohfd_encode(const ohfd_frame_t * frame, uint8_t tier, uint8_t * symbols)
+{
+  return ohfd_encode_symbols(frame, tier, symbols);
+}
+
+/*
+ * ohfd30_encode / ohfd60_encode / ohfd120_encode (full frame overloads)
+ *
+ * Tier-specific wrappers around ohfd_encode() for OHFD30 (160 ms, 6.25 Hz, 27.52 s),
+ * OHFD60 (320 ms, 3.125 Hz, 55.04 s), and OHFD120 (640 ms, 1.5625 Hz, 110.08 s).
+ */
+int JTEncode::ohfd30_encode(const ohfd_frame_t * frame, uint8_t * symbols)
+{
+  return ohfd_encode_symbols(frame, OHFD_TIER_30, symbols);
+}
+
+int JTEncode::ohfd60_encode(const ohfd_frame_t * frame, uint8_t * symbols)
+{
+  return ohfd_encode_symbols(frame, OHFD_TIER_60, symbols);
+}
+
+int JTEncode::ohfd120_encode(const ohfd_frame_t * frame, uint8_t * symbols)
+{
+  return ohfd_encode_symbols(frame, OHFD_TIER_120, symbols);
+}
+
+/*
+ * ohfd30_encode / ohfd60_encode / ohfd120_encode (Schema 0 beacon overloads)
+ *
+ * Convenience WSPR-style beacon encoders for Schema 0 (Beacon).
+ *
+ * call - Station callsign (2..8 chars in [0-9A-Z/]).
+ * loc - 4- or 6-character Maidenhead grid locator, or NULL/"" for NO_FIX.
+ * dbm - Output power in dBm (-30..+60, quantized to extended WSPR 0/3/7 steps),
+ *   or OHFD_POWER_NA (127) for N/A.
+ * symbols - Array of at least OHFD_SYMBOL_COUNT (172) uint8_t tones in [0..7].
+ * ssid - Optional SSID (0..15, default 0).
+ * seq - Optional rolling 3-bit sequence counter (0..7, default 0).
+ * caps - Optional 8-bit OHFD_CAP_* capability bitmask (default 0).
+ * tag - Optional up to 5-character tag (e.g. "POTA!", "QRP", or NULL).
+ *
+ * Returns OHFD_OK (0) on success, or a negative OHFD_ERR_* code on invalid input.
+ */
+int JTEncode::ohfd_beacon_encode(const char * call, const char * loc, int8_t dbm,
+                                 uint8_t tier, uint8_t * symbols,
+                                 uint8_t ssid, uint8_t seq, uint8_t caps, const char * tag)
+{
+  uint64_t p38 = 0;
+  int rc = ohfd_payload_beacon(caps, tag, &p38);
+  if(rc != OHFD_OK)
+  {
+    return rc;
+  }
+
+  ohfd_frame_t frame;
+  frame.callsign = call;
+  frame.ssid = ssid;
+  frame.grid6 = loc;
+  frame.power_dbm = dbm;
+  frame.seq = (uint8_t)(seq & 0x07u);
+  frame.schema = OHFD_SCHEMA_BEACON;
+  frame.payload38 = p38;
+
+  return ohfd_encode_symbols(&frame, tier, symbols);
+}
+
+int JTEncode::ohfd30_encode(const char * call, const char * loc, int8_t dbm, uint8_t * symbols,
+                            uint8_t ssid, uint8_t seq, uint8_t caps, const char * tag)
+{
+  return ohfd_beacon_encode(call, loc, dbm, OHFD_TIER_30, symbols, ssid, seq, caps, tag);
+}
+
+int JTEncode::ohfd60_encode(const char * call, const char * loc, int8_t dbm, uint8_t * symbols,
+                            uint8_t ssid, uint8_t seq, uint8_t caps, const char * tag)
+{
+  return ohfd_beacon_encode(call, loc, dbm, OHFD_TIER_60, symbols, ssid, seq, caps, tag);
+}
+
+int JTEncode::ohfd120_encode(const char * call, const char * loc, int8_t dbm, uint8_t * symbols,
+                             uint8_t ssid, uint8_t seq, uint8_t caps, const char * tag)
+{
+  return ohfd_beacon_encode(call, loc, dbm, OHFD_TIER_120, symbols, ssid, seq, caps, tag);
+}
+
+/*
  * latlon_to_grid(float lat, float lon, char* ret_grid)
  *
  * Takes a station latitude and longitude provided in decimal degrees format and

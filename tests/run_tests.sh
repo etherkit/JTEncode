@@ -29,6 +29,7 @@ fi
 # Compile the C sources as C, then link the C++ harness with ASan.
 gcc -std=c11 -O1 -I"$STUB" -I"$REPO/src" -c "$REPO/src/crc14.c" -o "$BUILD/crc14.o"
 gcc -std=c11 -O1 -I"$STUB" -I"$REPO/src" -c "$REPO/src/nhash.c" -o "$BUILD/nhash.o"
+gcc -std=c11 -O1 -Wall -Wextra -Werror -I"$STUB" -I"$REPO/src" -c "$REPO/src/ohf_deep_encode.c" -o "$BUILD/ohf_deep_encode.o"
 
 g++ -std=c++11 -g -O1 -fsanitize=address \
     -I"$STUB" -I"$REPO/src" \
@@ -39,7 +40,7 @@ g++ -std=c++11 -g -O1 -fsanitize=address \
     "$REPO/src/init_rs_int.cpp" \
     "$REPO/src/encode_rs_int.cpp" \
     $EXTRA_SRCS \
-    "$BUILD/crc14.o" "$BUILD/nhash.o" \
+    "$BUILD/crc14.o" "$BUILD/nhash.o" "$BUILD/ohf_deep_encode.o" \
     -o "$BUILD/harness"
 
 "$BUILD/harness"
