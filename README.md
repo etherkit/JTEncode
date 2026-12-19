@@ -439,6 +439,28 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
+* v1.6.0
+
+    * Add `OHFD30`, `OHFD60`, and `OHFD120` support (open-hf-2800 deep-SNR
+      asynchronous continuous-phase 8-FSK beacon and telemetry modes):
+      172 channel symbols (`OHFD_SYMBOL_COUNT`, tones in `0..7`), 120-bit
+      payload with Base-38 callsigns, 6-char Maidenhead grid (or `NO_FIX`),
+      signed TX power (`-30..+60 dBm` or `OHFD_POWER_NA`), 8 typed payload
+      schemas (`0..7`), CRC-24Q, systematic rate-1/3 `QC-LDPC(432, 144)`,
+      LFSR whitening, coprime interleaving, Gray 8-FSK, and four 7-symbol
+      tier-specific Costas sync arrays.
+    * Add `ohfd_encode()`, `ohfd30_encode()`, `ohfd60_encode()`, and
+      `ohfd120_encode()` (both full `ohfd_frame_t` and WSPR-style Schema 0
+      beacon convenience overloads), plus the `ohfd_payload_*()` helpers in
+      `src/ohf_deep_encode.{h,c}` with all ROM tables in `PROGMEM` on AVR,
+      compact stack (~126 B working buffers), zero heap allocation, and zero
+      floating-point math.
+    * Add `OHFD_Beacon_Si5351` example sketch (fixed-PLL manual mode, exact
+      integer `0.01 Hz` offsets, drift-free `micros()` timing).
+    * Add bit-exact OHFD regression checks across all 8 schemas and 3 tiers
+      plus frame-structure and input-validation tests; the harness now runs
+      39 checks.
+
 * v1.5.1
 
     * WSPR power normalization now follows the WSJT-X `ndbm + nu(mod(ndbm, 10))` table
