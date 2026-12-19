@@ -777,6 +777,234 @@ static int test_wspr_callsign_13_char()
   return 0;
 }
 
+static int check_ohfd_str(const char *label, const uint8_t *symbols, const char *expected)
+{
+  for (int i = 0; i < (int)OHFD_SYMBOL_COUNT; i++) {
+    if ((char)('0' + symbols[i]) != expected[i]) {
+      printf("OHFD %s mismatch at sym %d: got %u expected %c\n",
+             label, i, (unsigned)symbols[i], expected[i]);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+// Bit-exact OHFD30/OHFD60/OHFD120 parity against open-hf-2800's Rust ohf-phy
+// encoder across all 8 payload schemas (0..7) and all 3 tiers.
+static int test_ohfd_all_schemas_and_tiers_bit_exact()
+{
+  JTEncode enc;
+  uint8_t symbols[OHFD_SYMBOL_COUNT];
+  uint64_t p38 = 0;
+  ohfd_frame_t f;
+  int rc;
+
+  // Schema 0 (Beacon), OHFD30
+  static const char *exp0 =
+    "01536241154546376112675353272264414563157303535772710110153624573037477546122770264110"
+    "20171556317344714207661101536246202135572020577214537147272362731103223223175060153624";
+  rc = ohfd_payload_beacon(0x2Bu, "POTA!", &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema0 payload rc=%d\n", rc); return 1; }
+  f = { "NT7S", 0, "CN85kc", 10, 3, OHFD_SCHEMA_BEACON, p38 };
+  rc = enc.ohfd30_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema0-frame", symbols, exp0)) return 1;
+
+  // Verify WSPR-style beacon convenience overload produces identical tones
+  memset(symbols, 0xFF, sizeof(symbols));
+  rc = enc.ohfd30_encode("NT7S", "CN85kc", 10, symbols, 0, 3, 0x2Bu, "POTA!");
+  if (rc != OHFD_OK || check_ohfd_str("schema0-beacon-overload", symbols, exp0)) return 1;
+
+  // Schema 1 (Balloon), OHFD60
+  static const char *exp1 =
+    "01643524553050242562366146316660261723524441643710735750164352624771075763136127237747"
+    "52207515521403124373025601643521027644277456764525146326020330714216465402604540164352";
+  rc = ohfd_payload_balloon(47, 12360, -52, 3420, 85, 1, 1, &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema1 payload rc=%d\n", rc); return 1; }
+  f = { "VK2FABC", 11, "QF56od", -10, 7, OHFD_SCHEMA_BALLOON, p38 };
+  rc = enc.ohfd60_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema1", symbols, exp1)) return 1;
+
+  // Schema 2 (Weather), OHFD120 (NO_FIX grid + OHFD_POWER_NA)
+  static const char *exp2 =
+    "13256040700423452542057563450003415776074257075615322601325604523303753167035434627720"
+    "27163305205461304551324513256042455764042011261021346365545374156753550644701261325604";
+  rc = ohfd_payload_weather(128, -12, 1013, 68, 14, 0x05u, &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema2 payload rc=%d\n", rc); return 1; }
+  f = { "4U1UN", 13, NULL, OHFD_POWER_NA, 0, OHFD_SCHEMA_WEATHER, p38 };
+  rc = enc.ohfd120_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema2", symbols, exp2)) return 1;
+
+  // Schema 3 (APRS Telemetry), OHFD30 via generic ohfd_encode
+  static const char *exp3 =
+    "01536242221330256244740203643641451204625464044555215570153624104656475007310547162412"
+    "53106543663560104105476701536247650315467625352745154741047046516557072253712040153624";
+  uint8_t ch[4] = { 12, 128, 255, 0 };
+  rc = ohfd_payload_aprs_telem(ch, 0x2Au, &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema3 payload rc=%d\n", rc); return 1; }
+  f = { "W0/AA0NT", 7, "DM79lv", -30, 2, OHFD_SCHEMA_APRS_TELEM, p38 };
+  rc = enc.ohfd_encode(&f, OHFD_TIER_30, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema3", symbols, exp3)) return 1;
+
+  // Schema 4 (Short Text), OHFD60
+  static const char *exp4 =
+    "01643524555503036531134777427365470113723406135265433530164352150174157245305464542362"
+    "77155656170635057575616001643523441652533022721562177060226764766263160501726010164352";
+  rc = ohfd_payload_short_text(1u, "US3186", &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema4 payload rc=%d\n", rc); return 1; }
+  f = { "DL0NGCAT", 15, "JO62qm", 60, 5, OHFD_SCHEMA_SHORT_TEXT, p38 };
+  rc = enc.ohfd60_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema4", symbols, exp4)) return 1;
+
+  // Schema 5 (Extended Call), OHFD120
+  static const char *exp5 =
+    "13256041335341030063331210620107337407062764502114625341325604764775340240221242526011"
+    "35416506242130564616175713256043556353437644624420466135663210370273146442450141325604";
+  rc = ohfd_payload_extended_call("B/P", 0x41u, 0x1234u, &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema5 payload rc=%d\n", rc); return 1; }
+  f = { "VP2E/W1A", 15, "FK88lf", 37, 1, OHFD_SCHEMA_EXTENDED_CALL, p38 };
+  rc = enc.ohfd120_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema5", symbols, exp5)) return 1;
+
+  // Schema 6 (Precision Position), OHFD30
+  static const char *exp6 =
+    "01536244500322417255215661206063303254746736725166723200153624021766057054547324056523"
+    "15146676137322356416615201536244732576702267564633447154212467654373631623473750153624";
+  rc = ohfd_payload_precision_pos(77u, 31u, 45u, 18u, 4140u, 14, &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema6 payload rc=%d\n", rc); return 1; }
+  f = { "GB100BBC", 9, "IO91wm", 23, 4, OHFD_SCHEMA_PRECISION_POS, p38 };
+  rc = enc.ohfd30_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema6", symbols, exp6)) return 1;
+
+  // Schema 7 (Raw), OHFD60
+  static const char *exp7 =
+    "01643520335076634376103760627166720203642360563272575220164352744630433537567124113437"
+    "56402762573627637437747401643520302611200100204711353405714775445150757462637100164352";
+  f = { "K1ABC/P", 1, "FN42gv", 0, 6, OHFD_SCHEMA_RAW, 0x2A55AA1234ULL };
+  rc = enc.ohfd60_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema7", symbols, exp7)) return 1;
+
+  return 0;
+}
+
+// OHFD frame structure: 172 tones in {0..7}, tier-specific 4x7 Costas arrays
+// at 0/55/110/165, identical data tones across tiers for the same payload.
+static int test_ohfd_frame_structure_and_costas()
+{
+  static const uint8_t expected_costas[3][7] = {
+    { 0, 1, 5, 3, 6, 2, 4 },
+    { 0, 1, 6, 4, 3, 5, 2 },
+    { 1, 3, 2, 5, 6, 0, 4 },
+  };
+  static const int sync_pos[4] = { 0, 55, 110, 165 };
+
+  JTEncode enc;
+  uint8_t s30[OHFD30_SYMBOL_COUNT];
+  uint8_t s60[OHFD60_SYMBOL_COUNT];
+  uint8_t s120[OHFD120_SYMBOL_COUNT];
+  memset(s30, 0xFF, sizeof(s30));
+  memset(s60, 0xFF, sizeof(s60));
+  memset(s120, 0xFF, sizeof(s120));
+
+  if (enc.ohfd30_encode("NT7S", "CN85kc", 10, s30) != OHFD_OK) return 1;
+  if (enc.ohfd60_encode("NT7S", "CN85kc", 10, s60) != OHFD_OK) return 1;
+  if (enc.ohfd120_encode("NT7S", "CN85kc", 10, s120) != OHFD_OK) return 1;
+
+  uint8_t *tiers[3] = { s30, s60, s120 };
+  for (int t = 0; t < 3; t++) {
+    for (int i = 0; i < (int)OHFD_SYMBOL_COUNT; i++) {
+      if (tiers[t][i] > 7) {
+        printf("OHFD tier %d sym[%d]=%u > 7\n", t, i, (unsigned)tiers[t][i]);
+        return 1;
+      }
+    }
+    for (int b = 0; b < 4; b++) {
+      for (int k = 0; k < 7; k++) {
+        if (tiers[t][sync_pos[b] + k] != expected_costas[t][k]) {
+          printf("OHFD tier %d costas block %d[%d] mismatch\n", t, b, k);
+          return 1;
+        }
+      }
+    }
+  }
+
+  // Data positions (7..54, 62..109, 117..164) must be identical across all 3 tiers
+  for (int b = 0; b < 3; b++) {
+    int base = sync_pos[b] + 7;
+    for (int k = 0; k < 48; k++) {
+      int idx = base + k;
+      if (s30[idx] != s60[idx] || s30[idx] != s120[idx]) {
+        printf("OHFD data tone mismatch across tiers at %d\n", idx);
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+// OHFD validation and bounds: invalid args/callsign/grid/payload return error
+// codes cleanly without touching caller's symbol buffer; 4-char grid expands to MM.
+static int test_ohfd_validation_and_bounds()
+{
+  JTEncode enc;
+  uint8_t symbols[OHFD_SYMBOL_COUNT];
+  uint8_t sentinel[OHFD_SYMBOL_COUNT];
+  memset(sentinel, 0xA5, sizeof(sentinel));
+  memcpy(symbols, sentinel, sizeof(symbols));
+
+  // Invalid callsigns
+  if (enc.ohfd30_encode("A", "CN85kc", 10, symbols) != OHFD_ERR_CALLSIGN) {
+    printf("OHFD short callsign should fail\n"); return 1;
+  }
+  if (enc.ohfd30_encode("ABCDEFGHI", "CN85kc", 10, symbols) != OHFD_ERR_CALLSIGN) {
+    printf("OHFD overlong callsign should fail\n"); return 1;
+  }
+  if (enc.ohfd30_encode("NT7S!", "CN85kc", 10, symbols) != OHFD_ERR_CALLSIGN) {
+    printf("OHFD invalid callsign char should fail\n"); return 1;
+  }
+  // Invalid grid
+  if (enc.ohfd30_encode("NT7S", "CN8", 10, symbols) != OHFD_ERR_GRID) {
+    printf("OHFD short grid should fail\n"); return 1;
+  }
+  if (enc.ohfd30_encode("NT7S", "ZZ99aa", 10, symbols) != OHFD_ERR_GRID) {
+    printf("OHFD out-of-range grid should fail\n"); return 1;
+  }
+  // Invalid SSID / tier / NULLs / overlong tag
+  if (enc.ohfd30_encode("NT7S", "CN85kc", 10, symbols, 16) != OHFD_ERR_ARG) {
+    printf("OHFD ssid>15 should fail\n"); return 1;
+  }
+  if (enc.ohfd30_encode("NT7S", "CN85kc", 10, symbols, 0, 0, 0, "TOOLONG") != OHFD_ERR_PAYLOAD) {
+    printf("OHFD overlong tag should fail\n"); return 1;
+  }
+  ohfd_frame_t f = { "NT7S", 0, "CN85kc", 10, 0, OHFD_SCHEMA_BEACON, 0 };
+  if (enc.ohfd_encode(&f, 3, symbols) != OHFD_ERR_ARG) {
+    printf("OHFD invalid tier should fail\n"); return 1;
+  }
+  if (enc.ohfd_encode(NULL, OHFD_TIER_30, symbols) != OHFD_ERR_ARG) {
+    printf("OHFD NULL frame should fail\n"); return 1;
+  }
+  if (enc.ohfd_encode(&f, OHFD_TIER_30, NULL) != OHFD_ERR_ARG) {
+    printf("OHFD NULL symbols should fail\n"); return 1;
+  }
+  // None of the failing calls should have modified symbols[]
+  if (memcmp(symbols, sentinel, sizeof(symbols)) != 0) {
+    printf("OHFD failed encode modified symbols buffer\n"); return 1;
+  }
+
+  // 4-char grid must match 6-char MM center; NULL and "" must both encode NO_FIX
+  uint8_t s4[OHFD_SYMBOL_COUNT], s6[OHFD_SYMBOL_COUNT];
+  if (enc.ohfd30_encode("NT7S", "CN85", 10, s4) != OHFD_OK) return 1;
+  if (enc.ohfd30_encode("NT7S", "CN85MM", 10, s6) != OHFD_OK) return 1;
+  if (memcmp(s4, s6, sizeof(s4)) != 0) {
+    printf("OHFD 4-char grid did not match 6-char MM\n"); return 1;
+  }
+  if (enc.ohfd60_encode("NT7S", NULL, OHFD_POWER_NA, s4) != OHFD_OK) return 1;
+  if (enc.ohfd60_encode("NT7S", "", OHFD_POWER_NA, s6) != OHFD_OK) return 1;
+  if (memcmp(s4, s6, sizeof(s4)) != 0) {
+    printf("OHFD NULL and empty grid did not both encode NO_FIX\n"); return 1;
+  }
+  return 0;
+}
+
 // ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
@@ -828,7 +1056,7 @@ static void print_evidence(const char *err_file)
         strstr(line, "terminator") || strstr(line, "grid[6]") ||
         strstr(line, "grid =") || strstr(line, "expected 'CN84kh'") ||
         strstr(line, "callsign") || strstr(line, "power") ||
-        strstr(line, "CRC wrong")) {
+        strstr(line, "CRC wrong") || strstr(line, "OHFD")) {
       if (n && line[n - 1] == '\n') line[n - 1] = 0;
       printf("       | %s\n", line);
       break;
@@ -876,6 +1104,9 @@ int main()
     {"wspr_one_char_prefix",  "WSPR 1-char prefix right-aligned into 3-char field",  test_wspr_one_char_prefix},
     {"wspr_callsign_13_char", "WSPR 12-char callsign truncated to 11-char member",  test_wspr_callsign_13_char},
     {"fsq_dir_over_long_message",    "fsq_dir_encode sprintf overflow (bonus, beyond max)",   test_fsq_dir_over_long_message},
+    {"ohfd_all_schemas_bit_exact",   "OHFD30/60/120 bit-exact vs open-hf-2800 (all 8 schemas)", test_ohfd_all_schemas_and_tiers_bit_exact},
+    {"ohfd_frame_structure_costas",  "OHFD30/60/120: 172 tones<=7, 4x7 Costas, tier parity",   test_ohfd_frame_structure_and_costas},
+    {"ohfd_validation_and_bounds",   "OHFD input validation, error codes, NO_FIX & 4-char grid", test_ohfd_validation_and_bounds},
   };
 
   const int total = sizeof(tests) / sizeof(tests[0]);

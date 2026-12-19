@@ -1,7 +1,7 @@
-JT65/JT9/JT4/FT8/WSPR/FSQ Encoder Library for Arduino
-=====================================================
+JT65/JT9/JT4/FT8/FT4/WSPR/FSQ/OHFD Encoder Library for Arduino
+==============================================================
 
-This library very simply generates a set of channel symbols for JT65, JT9, JT4, FT8, FT4, or WSPR based on the user providing a properly formatted Type 6 message for JT65, JT9, or JT4 (which is 13 valid characters), Type 0.0 or 0.5 message for FT8/FT4 (v2.0.0 protocol) or a Type 1, Type 2, or Type 3 message for WSPR. With the full packmsg path enabled (`JTENCODE_FULL_PACKMSG`, see [Message Encoding Path](#message-encoding-path-compact-vs-full-packmsg)), JT65/JT9/JT4 also accept standard messages — callsign, grid, and report in the usual WSJT-X formats (including `CQ`/`QRZ`/`DE` prefixes and `/P`-style suffixes) — which are then encoded as the corresponding standard message types instead of as free text. The full path also enables standard FT8/FT4 Type 1/2 messages (callsign, grid, and report), including `CQ`/`QRZ`/`DE` prefixes and `/P` suffixes. It will also generate an arbitrary FSQ message of up to 130 characters (non-directed) or 100 characters (directed). When paired with a synthesizer that can output frequencies in fine, phase-continuous tuning steps (such as the Si5351), then a beacon or telemetry transmitter can be created which can change the transmitted characters as needed from the Arduino.
+This library generates a set of channel symbols for JT65, JT9, JT4, FT8, FT4, WSPR, FSQ, and open-hf-2800's OHFD30/OHFD60/OHFD120 asynchronous deep-SNR beacon and telemetry modes. Provide a properly formatted Type 6 message for JT65, JT9, or JT4 (which is 13 valid characters), a Type 0.0 or 0.5 message for FT8/FT4 (v2.0.0 protocol), a Type 1, Type 2, or Type 3 message for WSPR, or an OHFD callsign/grid/power beacon or typed telemetry frame. With the full packmsg path enabled (`JTENCODE_FULL_PACKMSG`, see [Message Encoding Path](#message-encoding-path-compact-vs-full-packmsg)), JT65/JT9/JT4 also accept standard messages — callsign, grid, and report in the usual WSJT-X formats (including `CQ`/`QRZ`/`DE` prefixes and `/P`-style suffixes) — which are then encoded as the corresponding standard message types instead of as free text. The full path also enables standard FT8/FT4 Type 1/2 messages (callsign, grid, and report), including `CQ`/`QRZ`/`DE` prefixes and `/P` suffixes. It will also generate an arbitrary FSQ message of up to 130 characters (non-directed) or 100 characters (directed). When paired with a synthesizer that can output frequencies in fine, phase-continuous tuning steps (such as the Si5351), then a beacon or telemetry transmitter can be created which can change the transmitted characters as needed from the Arduino.
 
 Please feel free to use the issues feature of GitHub if you run into problems or have suggestions for important features to implement.
 
@@ -58,6 +58,31 @@ JTEncode includes support for all three WSPR message types. A brief listing of t
 Most WSPR messages are type 1, however sometimes type 2 and 3 messages are needed. Type 2 messages allow you to send a callsign with a prefix of up to three characters, a suffix of a single character, or a suffix consisting of two numerical digits. Type 3 messages are typically used in conjunction with type 2 messages since type 2 messages don't include a grid locator. The type 3 message sends a 15-bit hash of the included callsign, along with a 6 digit grid locator and the power.
 
 Type 2 messages can be sent in JTEncode simply by including the slashed prefix or suffix in the callsign field. A type 3 message can be sent by enclosing a callsign with angle brackets (as seen in the example above).
+
+OHFD30 / OHFD60 / OHFD120 Messages (open-hf-2800 Deep-SNR)
+----------------------------------------------------------
+JTEncode includes support for `OHFD30`, `OHFD60`, and `OHFD120`, the asynchronous deep-SNR continuous-phase 8-FSK beacon and telemetry modes from `open-hf-2800`. Because OHFD is asynchronous, transmitters do not need GPS or NTP time synchronization.
+
+All three tiers emit exactly 172 8-FSK tones (`OHFD_SYMBOL_COUNT`, tones in `0..7`): 120 information bits + CRC-24Q + rate-1/3 `QC-LDPC(432, 144)` + LFSR whitening + coprime interleaver + Gray 8-FSK + four 7-symbol tier-specific Costas sync arrays.
+
+| Mode | Tier Constant | Symbol Duration | Tone Spacing (`df`) | Bandwidth | Frame Duration |
+|------|---------------|-----------------|---------------------|-----------|----------------|
+| OHFD30 | `OHFD_TIER_30` | 160 ms | 6.2500 Hz | 50.0 Hz | 27.52 s |
+| OHFD60 | `OHFD_TIER_60` | 320 ms | 3.1250 Hz | 25.0 Hz | 55.04 s |
+| OHFD120 | `OHFD_TIER_120` | 640 ms | 1.5625 Hz | 12.5 Hz | 110.08 s |
+
+Every OHFD frame carries a 2–8 character Base-38 callsign (up to 11 characters via Schema 5), 4-bit SSID (`0..15`), 6-character Maidenhead grid (or `NO_FIX`), signed TX power (`-30..+60 dBm` in extended WSPR `0/3/7` steps or `OHFD_POWER_NA`), 3-bit rolling sequence counter (`0..7`), and a 38-bit self-describing payload (`schema 0..7`):
+
+- **Schema 0 (`OHFD_SCHEMA_BEACON`):** Propagation beacon (`ohfd_payload_beacon` — 8-bit `OHFD_CAP_*` flags + up to 5-char tag)
+- **Schema 1 (`OHFD_SCHEMA_BALLOON`):** High-altitude balloon / mobile tracker (`ohfd_payload_balloon` — 8-char grid suffix, altitude, temp, voltage, speed, GPS live, status)
+- **Schema 2 (`OHFD_SCHEMA_WEATHER`):** Weather / solar site monitor (`ohfd_payload_weather` — voltage, temp, pressure, humidity, wind, alarms)
+- **Schema 3 (`OHFD_SCHEMA_APRS_TELEM`):** APRS `T#` telemetry (`ohfd_payload_aprs_telem` — 4 × 8-bit channels + 6 digital bits)
+- **Schema 4 (`OHFD_SCHEMA_SHORT_TEXT`):** Short cleartext tag (`ohfd_payload_short_text` — 2-bit category + up to 6 chars)
+- **Schema 5 (`OHFD_SCHEMA_EXTENDED_CALL`):** Extended 9–11 char callsign (`ohfd_payload_extended_call` — 3-char suffix + caps + 14-bit aux)
+- **Schema 6 (`OHFD_SCHEMA_PRECISION_POS`):** High-precision sub-subsquare position (`ohfd_payload_precision_pos`)
+- **Schema 7 (`OHFD_SCHEMA_RAW`):** Raw 38-bit experimental payload
+
+For simple Schema 0 beacons, call `ohfd30_encode()`, `ohfd60_encode()`, or `ohfd120_encode()` with a callsign, grid, power, and symbol buffer (matching `wspr_encode()`). For schemas 1–7, populate an `ohfd_frame_t` using the `ohfd_payload_*()` helpers and pass it to `ohfd_encode()` or the tier-specific frame overload. All lookup tables (~810 bytes) live in `PROGMEM` on AVR and the encoder uses zero heap allocation and zero floating-point math. See `examples/OHFD_Beacon_Si5351/OHFD_Beacon_Si5351.ino` for a complete Si5351 transmitter sketch.
 
 Example
 -------
@@ -345,6 +370,43 @@ Public Methods
 */
 ```
 
+### ohfd_encode() / ohfd30_encode() / ohfd60_encode() / ohfd120_encode()
+```
+/*
+ * int ohfd_encode(const ohfd_frame_t * frame, uint8_t tier, uint8_t * symbols)
+ * int ohfd30_encode(const ohfd_frame_t * frame, uint8_t * symbols)
+ * int ohfd60_encode(const ohfd_frame_t * frame, uint8_t * symbols)
+ * int ohfd120_encode(const ohfd_frame_t * frame, uint8_t * symbols)
+ *
+ * Encodes an open-hf-2800 OHFD frame (schema 0..7) into 172 continuous-phase
+ * 8-FSK channel symbols in [0..7].
+ *
+ * frame - Pointer to a populated ohfd_frame_t (build payload38 with the
+ *   ohfd_payload_* helpers from ohf_deep_encode.h, included by JTEncode.h).
+ * tier - OHFD_TIER_30 (0), OHFD_TIER_60 (1), or OHFD_TIER_120 (2).
+ * symbols - Array of at least OHFD_SYMBOL_COUNT (172) uint8_t tones.
+ * Returns OHFD_OK (0) on success, or a negative OHFD_ERR_* error code.
+ *
+ * Convenience Schema 0 beacon overloads (WSPR-style):
+ * int ohfd30_encode(const char * call, const char * loc, int8_t dbm, uint8_t * symbols,
+ *                   uint8_t ssid = 0, uint8_t seq = 0, uint8_t caps = 0, const char * tag = NULL)
+ * int ohfd60_encode(const char * call, const char * loc, int8_t dbm, uint8_t * symbols,
+ *                   uint8_t ssid = 0, uint8_t seq = 0, uint8_t caps = 0, const char * tag = NULL)
+ * int ohfd120_encode(const char * call, const char * loc, int8_t dbm, uint8_t * symbols,
+ *                    uint8_t ssid = 0, uint8_t seq = 0, uint8_t caps = 0, const char * tag = NULL)
+ *
+ * call - Station callsign (2..8 characters in [0-9A-Z/]).
+ * loc - 4- or 6-character Maidenhead grid locator, or NULL/"" for NO_FIX.
+ * dbm - Output power in dBm (-30..+60, quantized to nearest 0/3/7 step) or OHFD_POWER_NA (127).
+ * symbols - Array of at least OHFD_SYMBOL_COUNT (172) uint8_t tones.
+ * ssid - Optional SSID (0..15, default 0).
+ * seq - Optional rolling 3-bit sequence counter (0..7, default 0).
+ * caps - Optional 8-bit OHFD_CAP_* capability bitmask (default 0).
+ * tag - Optional up to 5-character tag (e.g. "POTA!", "QRP", or NULL).
+ * Returns OHFD_OK (0) on success, or a negative OHFD_ERR_* error code.
+ */
+```
+
 ### latlon_to_grid()
 ```
 /*
@@ -367,7 +429,7 @@ Here are the defines, structs, and enumerations you will find handy to use with 
 
 Defines:
 
-    JT65_SYMBOL_COUNT, JT9_SYMBOL_COUNT, JT4_SYMBOL_COUNT, WSPR_SYMBOL_COUNT, FT8_SYMBOL_COUNT
+    JT65_SYMBOL_COUNT, JT9_SYMBOL_COUNT, JT4_SYMBOL_COUNT, WSPR_SYMBOL_COUNT, FT8_SYMBOL_COUNT, FT4_SYMBOL_COUNT, OHFD_SYMBOL_COUNT, OHFD30_SYMBOL_COUNT, OHFD60_SYMBOL_COUNT, OHFD120_SYMBOL_COUNT
 
 Acknowledgements
 ----------------
