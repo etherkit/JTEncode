@@ -71,18 +71,18 @@ All three tiers emit exactly 172 8-FSK tones (`OHFD_SYMBOL_COUNT`, tones in `0..
 | OHFD60 | `OHFD_TIER_60` | 320 ms | 3.1250 Hz | 25.0 Hz | 55.04 s |
 | OHFD120 | `OHFD_TIER_120` | 640 ms | 1.5625 Hz | 12.5 Hz | 110.08 s |
 
-Every OHFD frame carries a 2–8 character Base-38 callsign (up to 11 characters via Schema 5), 4-bit SSID (`0..15`), 6-character Maidenhead grid (or `NO_FIX`), signed TX power (`-30..+60 dBm` in extended WSPR `0/3/7` steps or `OHFD_POWER_NA`), 3-bit rolling sequence counter (`0..7`), and a 38-bit self-describing payload (`schema 0..7`):
+Every OHFD frame carries a 2–8 character Base-38 callsign (up to 11 characters via Schema 7.2), 4-bit SSID (`0..15`), 6-character Maidenhead grid (or `NO_FIX`), signed TX power (`-30..+60 dBm` in extended WSPR `0/3/7` steps or `OHFD_POWER_NA`), 3-bit rolling sequence counter (`0..7`), and a 38-bit self-describing payload (`schema 0..7`):
 
 - **Schema 0 (`OHFD_SCHEMA_BEACON`):** Propagation beacon (`ohfd_payload_beacon` — 8-bit `OHFD_CAP_*` flags + up to 5-char tag)
-- **Schema 1 (`OHFD_SCHEMA_BALLOON`):** High-altitude balloon / mobile tracker (`ohfd_payload_balloon` — 8-char grid suffix, altitude, temp, voltage, speed, GPS live, status)
-- **Schema 2 (`OHFD_SCHEMA_WEATHER`):** Weather / solar site monitor (`ohfd_payload_weather` — voltage, temp, pressure, humidity, wind, alarms)
+- **Schema 1 (`OHFD_SCHEMA_BALLOON`):** High-altitude balloon / mobile tracker (`ohfd_payload_balloon` — SondeHub `gps_even_sec` / `OHFD_GPS_STALE` / `OHFD_GPS_NO_FIX`, 8-char grid suffix, piecewise 20 m/120 m altitude up to 42,640 m, temp, voltage, speed)
+- **Schema 2 (`OHFD_SCHEMA_WEATHER`):** Weather / solar site monitor (`ohfd_payload_weather` — voltage, `0.5 °C` temp via `temp_tenths_c` / `OHFD_TEMP_TENTHS_NA`, `930..1056 hPa` pressure, humidity, wind, alarms)
 - **Schema 3 (`OHFD_SCHEMA_APRS_TELEM`):** APRS `T#` telemetry (`ohfd_payload_aprs_telem` — 4 × 8-bit channels + 6 digital bits)
 - **Schema 4 (`OHFD_SCHEMA_SHORT_TEXT`):** Short cleartext tag (`ohfd_payload_short_text` — 2-bit category + up to 6 chars)
-- **Schema 5 (`OHFD_SCHEMA_EXTENDED_CALL`):** Extended 9–11 char callsign (`ohfd_payload_extended_call` — 3-char suffix + caps + 14-bit aux)
-- **Schema 6 (`OHFD_SCHEMA_PRECISION_POS`):** High-precision sub-subsquare position (`ohfd_payload_precision_pos`)
-- **Schema 7 (`OHFD_SCHEMA_RAW`):** Raw 38-bit experimental payload
+- **Schema 5 (`OHFD_SCHEMA_SELF_SPOT`):** Cross-band self-spot & rendezvous (`ohfd_payload_self_spot` + `ohfd_freq_hz_to_idx()` + `OHFD_ACT_*` POTA/SOTA/WWFF/CQ/OHF activity refs at 100 Hz HF/6m/2m resolution)
+- **Schema 6 (`OHFD_SCHEMA_PRECISION_POS`):** High-precision sub-subsquare position + HF check-in (`ohfd_payload_precision_pos` — 7-bit lat/lon sub-grid, course, speed, voltage, temp, `check_in_status 0..8`)
+- **Schema 7 (`OHFD_SCHEMA_CONTROL` / `OHFD_SCHEMA_RAW`):** Control & extension mux (`7.0` `ohfd_payload_page_ack` closed-loop Page/ACK, `7.1` `ohfd_payload_emcomm_sitrep` EmComm SitRep, `7.2` `ohfd_payload_extended_call` 9–11 char callsign + caps + 11-bit aux, `7.7` `ohfd_payload_raw35` raw 35-bit experimental payload)
 
-For simple Schema 0 beacons, call `ohfd30_encode()`, `ohfd60_encode()`, or `ohfd120_encode()` with a callsign, grid, power, and symbol buffer (matching `wspr_encode()`). For schemas 1–7, populate an `ohfd_frame_t` using the `ohfd_payload_*()` helpers and pass it to `ohfd_encode()` or the tier-specific frame overload. All lookup tables (~810 bytes) live in `PROGMEM` on AVR and the encoder uses zero heap allocation and zero floating-point math. See `examples/OHFD_Beacon_Si5351/OHFD_Beacon_Si5351.ino` for a complete Si5351 transmitter sketch.
+For simple Schema 0 beacons, call `ohfd30_encode()`, `ohfd60_encode()`, or `ohfd120_encode()` with a callsign, grid, power, and symbol buffer (matching `wspr_encode()`). For schemas 1–7, populate an `ohfd_frame_t` using the `ohfd_payload_*()` helpers and pass it to `ohfd_encode()` or the tier-specific frame overload. All lookup tables (~1019 bytes on AVR / ~1061 bytes on 32-bit, including the cross-band frequency table) live in `PROGMEM` on AVR, and the encoder uses compact ~126-byte stack working buffers, zero heap allocation, and zero floating-point math. See `examples/OHFD_Beacon_Si5351/OHFD_Beacon_Si5351.ino` for a complete Si5351 transmitter sketch.
 
 Example
 -------
@@ -439,6 +439,35 @@ Also, a big thank you to Murray Greenman, ZL1BPU for working allowing me to pick
 
 Changelog
 ---------
+* v1.7.0
+
+    * Update `OHFD30`/`OHFD60`/`OHFD120` payload builders to the coordinated
+      pre-`v1.0` `OHF-002` wire specification (matching `open-hf-2800`
+      `v0.7.0-beta.6`). Schemas `0`, `3`, and `4` are 100% bit-identical to
+      `v1.6.0`; Schemas `1`, `2`, `5`, `6`, and `7` have breaking pre-`v1.0`
+      API and wire updates:
+      * Schema 1 (`ohfd_payload_balloon`): SondeHub `gps_even_sec` (even
+        seconds `0..58`, `OHFD_GPS_STALE`, `OHFD_GPS_NO_FIX`) and piecewise
+        20 m / 120 m altitude up to 42,640 m.
+      * Schema 2 (`ohfd_payload_weather`): upgraded temperature resolution to
+        `0.5 °C` (`temp_tenths_c` / `OHFD_TEMP_TENTHS_NA`) and barometric
+        pressure over `930..1056 hPa`.
+      * Schema 5 (`OHFD_SCHEMA_SELF_SPOT`): replaces `OHFD_SCHEMA_EXTENDED_CALL`
+        with `ohfd_payload_self_spot()`, `ohfd_freq_hz_to_idx()` (100 Hz
+        resolution across HF/6m/2m), and `OHFD_ACT_*` POTA/SOTA/WWFF/CQ/OHF
+        activity reference constructors.
+      * Schema 6 (`ohfd_payload_precision_pos`): adds `check_in_status` (`0..8`)
+        for HF field check-ins.
+      * Schema 7 (`OHFD_SCHEMA_CONTROL`): sub-typed control mux adding
+        `ohfd_payload_page_ack()` (`7.0`), `ohfd_payload_emcomm_sitrep()`
+        (`7.1`), `ohfd_payload_extended_call()` (`7.2`, with `aux11`), and
+        `ohfd_payload_raw35()` (`7.7`).
+    * Keep all OHFD lookup tables (including `OHFD_FREQ_SEGS`) in `PROGMEM` on
+      AVR via portable `pgm_read_word`/`pgm_read_dword` shims, and preserve the
+      compact ~126-byte stack frame in `ohfd_encode_symbols()`.
+    * Expand host regression suite and cross-architecture Arduino CI matrix to
+      cover all 11 golden vectors and the new Schema 1/2/5/6/7 APIs.
+
 * v1.6.0
 
     * Add `OHFD30`, `OHFD60`, and `OHFD120` support (open-hf-2800 deep-SNR

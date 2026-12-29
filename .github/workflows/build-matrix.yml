@@ -84,6 +84,39 @@ jobs:
             ohfd_frame_t frame = { "NT7S", 0, "CN85kc", 10, 1, OHFD_SCHEMA_SHORT_TEXT, p38 };
             enc.ohfd_encode(&frame, OHFD_TIER_60, symbols);
 
+            ohfd_payload_balloon(46, 47, 12360, -52, 3420, 84, &p38);
+            frame.schema = OHFD_SCHEMA_BALLOON;
+            frame.payload38 = p38;
+            enc.ohfd60_encode(&frame, symbols);
+
+            ohfd_payload_weather(128, -125, 1052, 68, 14, 0x05u, &p38);
+            frame.schema = OHFD_SCHEMA_WEATHER;
+            frame.payload38 = p38;
+            enc.ohfd120_encode(&frame, symbols);
+
+            ohfd_payload_self_spot(ohfd_freq_hz_to_idx(14062300UL), 0u, OHFD_ACT_POTA_ENTITY(4u, 123u), &p38);
+            frame.schema = OHFD_SCHEMA_SELF_SPOT;
+            frame.payload38 = p38;
+            enc.ohfd30_encode(&frame, symbols);
+
+            ohfd_payload_precision_pos(77u, 31u, 264, 18, 125, 12, 2u, &p38);
+            frame.schema = OHFD_SCHEMA_PRECISION_POS;
+            frame.payload38 = p38;
+            enc.ohfd30_encode(&frame, symbols);
+
+            ohfd_payload_page_ack("NT7S", 4u, &p38);
+            frame.schema = OHFD_SCHEMA_CONTROL;
+            frame.payload38 = p38;
+            enc.ohfd30_encode(&frame, symbols);
+
+            ohfd_payload_emcomm_sitrep(2u, 0x05u, 4u, 120, ohfd_freq_hz_to_idx(146520000UL), 0u, &p38);
+            frame.payload38 = p38;
+            enc.ohfd60_encode(&frame, symbols);
+
+            ohfd_payload_extended_call("B/P", 0x41u, 0x523u, &p38);
+            frame.payload38 = p38;
+            enc.ohfd120_encode(&frame, symbols);
+
             char grid[7];
             enc.latlon_to_grid(44.5, -122.5, grid);
 

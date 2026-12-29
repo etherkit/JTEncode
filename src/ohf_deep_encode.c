@@ -2,7 +2,7 @@
  * ohf_deep_encode.c — Standalone MIT C99 reference TX encoder for OHFD30 / OHFD60 / OHFD120.
  *
  * Bit-for-bit identical to native/crates/ohf-phy/src/deep_snr.rs.
- * Zero malloc, zero floats, ~705 bytes of ROM tables.
+ * Zero malloc, zero floats, ~1019 bytes of ROM tables (AVR), ~126 bytes stack.
  */
 #include "ohf_deep_encode.h"
 
@@ -14,6 +14,12 @@
 #endif
 #ifndef OHFD_READ_U8
 #define OHFD_READ_U8(p) (*(const uint8_t *)(p))
+#endif
+#ifndef OHFD_READ_U16
+#define OHFD_READ_U16(p) (*(const uint16_t *)(p))
+#endif
+#ifndef OHFD_READ_U32
+#define OHFD_READ_U32(p) (*(const uint32_t *)(p))
 #endif
 
 static const char OHFD_CALL_ALPHABET[] OHFD_PROGMEM = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
@@ -232,7 +238,7 @@ typedef struct {
     uint16_t count;
 } ohfd_freq_seg_t;
 
-static const ohfd_freq_seg_t OHFD_FREQ_SEGS[21] = {
+static const ohfd_freq_seg_t OHFD_FREQ_SEGS[21] OHFD_PROGMEM = {
     {   1800000u,   100u, 2001u }, /* 160m */
     {   3500000u,   100u, 5001u }, /* 80m */
     {   5250000u,   100u, 1601u }, /* 60m */
@@ -260,16 +266,17 @@ uint16_t ohfd_freq_hz_to_idx(uint32_t freq_hz) {
     uint32_t base = 0;
     uint32_t i;
     for (i = 0; i < 21u; ++i) {
-        uint32_t end_hz = OHFD_FREQ_SEGS[i].start_hz +
-                          ((uint32_t)OHFD_FREQ_SEGS[i].count - 1u) * OHFD_FREQ_SEGS[i].step_hz;
-        if (freq_hz >= OHFD_FREQ_SEGS[i].start_hz && freq_hz <= end_hz) {
-            uint32_t off = (freq_hz - OHFD_FREQ_SEGS[i].start_hz + OHFD_FREQ_SEGS[i].step_hz / 2u) /
-                           OHFD_FREQ_SEGS[i].step_hz;
-            if (off < (uint32_t)OHFD_FREQ_SEGS[i].count) {
+        uint32_t start_hz = OHFD_READ_U32(&OHFD_FREQ_SEGS[i].start_hz);
+        uint32_t step_hz = OHFD_READ_U32(&OHFD_FREQ_SEGS[i].step_hz);
+        uint32_t count = (uint32_t)OHFD_READ_U16(&OHFD_FREQ_SEGS[i].count);
+        uint32_t end_hz = start_hz + (count - 1u) * step_hz;
+        if (freq_hz >= start_hz && freq_hz <= end_hz) {
+            uint32_t off = (freq_hz - start_hz + step_hz / 2u) / step_hz;
+            if (off < count) {
                 return (uint16_t)(base + off);
             }
         }
-        base += (uint32_t)OHFD_FREQ_SEGS[i].count;
+        base += count;
     }
     return OHFD_FREQ_IDX_NA;
 }
@@ -592,63 +599,65 @@ void ohfd_ldpc_encode(const uint8_t msg[OHFD_MSG_BYTES], uint8_t out_cw[OHFD_COD
     }
 }
 
+static uint8_t get_bit(const uint8_t *buf, uint32_t bit_idx) {
+    return (uint8_t)((buf[bit_idx / 8u] >> (7u - (bit_idx % 8u))) & 1u);
+}
+
 int ohfd_encode_symbols(
     const ohfd_frame_t *frame,
     uint8_t tier,
     uint8_t out_symbols[OHFD_TOTAL_SYMBOLS]
 ) {
-    uint8_t info[OHFD_INFO_BYTES];
     uint8_t msg[OHFD_MSG_BYTES];
     uint8_t cw[OHFD_CODE_BYTES];
-    uint8_t interleaved[OHFD_CODE_BITS];
-    uint8_t data_syms[144];
+    uint8_t interleaved[OHFD_CODE_BYTES];
     uint32_t crc;
     uint16_t lfsr = 0xACE1u;
-    uint32_t i, k, d_idx = 0, out_idx = 0, block;
+    uint32_t i, j, d_idx = 0, out_idx = 0, block;
     int rc;
 
     if (!frame || !out_symbols || tier > OHFD_TIER_120) {
         return OHFD_ERR_ARG;
     }
 
-    rc = ohfd_pack_frame(frame, info);
+    rc = ohfd_pack_frame(frame, msg);
     if (rc != OHFD_OK) {
         return rc;
     }
 
-    memcpy(msg, info, OHFD_INFO_BYTES);
-    crc = ohfd_crc24q(info, OHFD_INFO_BYTES);
+    crc = ohfd_crc24q(msg, OHFD_INFO_BYTES);
     msg[15] = (uint8_t)((crc >> 16) & 0xFFu);
     msg[16] = (uint8_t)((crc >> 8) & 0xFFu);
     msg[17] = (uint8_t)(crc & 0xFFu);
 
     ohfd_ldpc_encode(msg, cw);
 
-    /* LFSR whitening + coprime interleaver (i * 137 + 19) % 432 */
+    /* LFSR whitening + coprime interleaver (i * 137 + 19) % 432 into bit-packed 54-byte buffer */
+    memset(interleaved, 0, sizeof(interleaved));
     for (i = 0; i < OHFD_CODE_BITS; ++i) {
         uint8_t wbit = (uint8_t)(lfsr & 1u);
         uint16_t fb = (uint16_t)((lfsr ^ (lfsr >> 2) ^ (lfsr >> 3) ^ (lfsr >> 5)) & 1u);
-        uint8_t cbit = (uint8_t)((cw[i / 8u] >> (7u - (i % 8u))) & 1u);
+        uint8_t cbit = get_bit(cw, i);
+        uint32_t dst = (i * 137u + 19u) % OHFD_CODE_BITS;
         lfsr = (uint16_t)((lfsr >> 1) | (fb << 15));
-        interleaved[(i * 137u + 19u) % OHFD_CODE_BITS] = (uint8_t)(cbit ^ wbit);
-    }
-
-    for (k = 0; k < 144u; ++k) {
-        uint8_t val = (uint8_t)((interleaved[3u * k] << 2) |
-                                (interleaved[3u * k + 1u] << 1) |
-                                interleaved[3u * k + 2u]);
-        data_syms[k] = OHFD_READ_U8(&OHFD_GRAY8_ENC[val]);
+        if ((cbit ^ wbit) != 0u) {
+            interleaved[dst / 8u] |= (uint8_t)(1u << (7u - (dst % 8u)));
+        }
     }
 
     for (block = 0; block < 4u; ++block) {
-        uint32_t j;
         for (j = 0; j < 7u; ++j) {
             out_symbols[out_idx++] = OHFD_READ_U8(&OHFD_COSTAS[tier][j]);
         }
         if (block < 3u) {
-            memcpy(&out_symbols[out_idx], &data_syms[d_idx], 48u);
-            d_idx += 48u;
-            out_idx += 48u;
+            for (j = 0; j < 48u; ++j) {
+                uint32_t bit0 = 3u * d_idx;
+                uint8_t val = (uint8_t)((get_bit(interleaved, bit0) << 2) |
+                                        (get_bit(interleaved, bit0 + 1u) << 1) |
+                                        get_bit(interleaved, bit0 + 2u));
+                out_symbols[out_idx++] = OHFD_READ_U8(&OHFD_GRAY8_ENC[val]);
+                ++d_idx;
+            }
         }
     }
     return OHFD_OK;

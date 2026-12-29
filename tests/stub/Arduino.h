@@ -13,6 +13,8 @@ typedef uint8_t byte;
 #define PROGMEM
 #define PGM_P const char*
 #define pgm_read_byte(x) (*(const uint8_t *)(x))
+#define pgm_read_word(x) (*(const uint16_t *)(x))
+#define pgm_read_dword(x) (*(const uint32_t *)(x))
 #define LED_BUILTIN 13
 #define HIGH 1
 #define LOW 0

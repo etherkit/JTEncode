@@ -523,8 +523,10 @@ void JTEncode::ft4_encode(const char * msg, uint8_t * symbols)
  * duration tier (OHFD_TIER_30, OHFD_TIER_60, or OHFD_TIER_120) into 172
  * continuous-phase 8-FSK channel symbols in [0..7].
  *
- * frame - Pointer to populated ohfd_frame_t (use ohfd_payload_* helpers to
- *   build frame->payload38 for schemas 0..6, or set raw 38-bit payload for schema 7).
+ * frame - Pointer to populated ohfd_frame_t (use the ohfd_payload_* helpers to
+ *   build frame->payload38 for schemas 0..7, including schema 7 sub-types
+ *   ohfd_payload_page_ack, ohfd_payload_emcomm_sitrep, ohfd_payload_extended_call,
+ *   and ohfd_payload_raw35).
  * tier - OHFD_TIER_30 (0), OHFD_TIER_60 (1), or OHFD_TIER_120 (2).
  * symbols - Array of channel symbols to transmit returned by the method.
  *   Ensure that you pass a uint8_t array of at least size OHFD_SYMBOL_COUNT (172).

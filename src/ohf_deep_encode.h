@@ -6,7 +6,7 @@
  * paired with Si5351 / direct-synthesis continuous-phase 8-FSK transmitters:
  *   - Zero dynamic memory allocation (malloc/free never used)
  *   - Zero floating-point math (pure integer / bit arithmetic)
- *   - ~705 bytes of const ROM tables (PROGMEM-ready on AVR)
+ *   - ~1019 bytes of const ROM tables on AVR / ~1061 bytes on 32-bit (PROGMEM-ready)
  *   - Output: exact 172 channel tones in [0..7]
  *
  * Tier parameters (tone spacing = 1 / T_sym, 8-FSK):
@@ -34,6 +34,12 @@ extern "C" {
 #endif
 #ifndef OHFD_READ_U8
 #define OHFD_READ_U8(p) pgm_read_byte(p)
+#endif
+#ifndef OHFD_READ_U16
+#define OHFD_READ_U16(p) pgm_read_word(p)
+#endif
+#ifndef OHFD_READ_U32
+#define OHFD_READ_U32(p) pgm_read_dword(p)
 #endif
 
 #define OHFD_INFO_BYTES     15u
@@ -108,7 +114,7 @@ static inline uint32_t ohfd_act_pota_entity(uint32_t idx, uint32_t num) {
  * extended WSPR 0/3/7 step in [-30..+60] dBm.
  */
 typedef struct {
-    const char *callsign;  /* 1..8 chars in [0-9A-Z/] (up to 11 via schema 7.2 call_suffix) */
+    const char *callsign;  /* 2..8 chars in [0-9A-Z/] (up to 11 via schema 7.2 call_suffix) */
     uint8_t     ssid;      /* 0..15 */
     const char *grid6;     /* 4 or 6-char Maidenhead grid, or NULL/"" for NO_FIX */
     int8_t      power_dbm; /* -30..+60 dBm or OHFD_POWER_NA (127) */

@@ -915,15 +915,55 @@ static int test_ohfd_all_schemas_and_tiers_bit_exact()
   rc = enc.ohfd60_encode(&f, symbols);
   if (rc != OHFD_OK || check_ohfd_str("schema7.7", symbols, exp77)) return 1;
 
-  // Bounds & Top-12 POTA entity checks
+  // Bounds, sentinel & Top-12 POTA entity checks
   if (OHFD_ACT_POTA_ENTITY(4u, 123u) != 0x2007Bu) {
     printf("OHFD POTA JP-0123 mismatch: 0x%05X\n", (unsigned)OHFD_ACT_POTA_ENTITY(4u, 123u));
     return 1;
   }
   if (ohfd_payload_self_spot(0u, 0u, OHFD_ACT_POTA_ENTITY(12u, 123u), &p38) != OHFD_ERR_PAYLOAD ||
+      ohfd_payload_self_spot(0u, 0u, OHFD_ACT_POTA_ENTITY(0u, 16384u), &p38) != OHFD_ERR_PAYLOAD ||
       ohfd_payload_balloon(47, 10, 12000, -40, 3600, 24, &p38) != OHFD_ERR_PAYLOAD ||
+      ohfd_payload_balloon(-3, 10, 12000, -40, 3600, 24, &p38) != OHFD_ERR_PAYLOAD ||
+      ohfd_payload_balloon(60, 10, 12000, -40, 3600, 24, &p38) != OHFD_ERR_PAYLOAD ||
       ohfd_payload_precision_pos(10u, 20u, 0, 0, 120, 20, 9u, &p38) != OHFD_ERR_PAYLOAD) {
     printf("OHFD payload bounds checks failed\n");
+    return 1;
+  }
+  // Sentinels & piecewise altitude knee checks (alt < 0 -> N/A 1023; knee 15980->799 vs 16000->800; max 42640->1022)
+  uint64_t p_lo = 0, p_hi = 0, p_na = 0, p_max = 0;
+  if (ohfd_payload_balloon(OHFD_GPS_NO_FIX, 0, 15980, OHFD_TEMP_NA, 3300, 0, &p_lo) != OHFD_OK ||
+      ohfd_payload_balloon(OHFD_GPS_STALE, 0, 16000, OHFD_TEMP_NA, 3300, 0, &p_hi) != OHFD_OK ||
+      ohfd_payload_balloon(0, 0, -1, 0, 3300, 0, &p_na) != OHFD_OK ||
+      ohfd_payload_balloon(0, 0, 42640, 0, 3300, 0, &p_max) != OHFD_OK ||
+      ((p_lo >> 16) & 0x3FFu) != 799u ||
+      ((p_hi >> 16) & 0x3FFu) != 800u ||
+      ((p_na >> 16) & 0x3FFu) != 1023u ||
+      ((p_max >> 16) & 0x3FFu) != 1022u) {
+    printf("OHFD balloon sentinel/knee checks failed\n");
+    return 1;
+  }
+  if (ohfd_payload_weather(128, OHFD_TEMP_TENTHS_NA, 1013, 50, 0, 0, &p38) != OHFD_OK ||
+      ((p38 >> 23) & 0xFFu) != 255u ||
+      ohfd_payload_precision_pos(0u, 0u, 0, 0, 120, OHFD_TEMP_NA, 0u, &p38) != OHFD_OK ||
+      ((p38 >> 4) & 0x1Fu) != 31u) {
+    printf("OHFD temperature sentinel checks failed\n");
+    return 1;
+  }
+  // Cross-band frequency table bounds & NA sentinel
+  if (ohfd_freq_hz_to_idx(1234567u) != OHFD_FREQ_IDX_NA ||
+      ohfd_freq_hz_to_idx(500000000u) != OHFD_FREQ_IDX_NA ||
+      ohfd_payload_self_spot(OHFD_SPOT_FREQ_COUNT, 0u, OHFD_ACT_CQ, &p38) != OHFD_ERR_PAYLOAD ||
+      ohfd_payload_self_spot(OHFD_FREQ_IDX_NA, 0u, OHFD_ACT_CQ, &p38) != OHFD_OK ||
+      ohfd_payload_emcomm_sitrep(1u, 0u, 1u, 120, OHFD_SPOT_FREQ_COUNT, 0u, &p38) != OHFD_ERR_PAYLOAD ||
+      ohfd_payload_emcomm_sitrep(1u, 0u, 1u, 120, OHFD_FREQ_IDX_NA, 0u, &p38) != OHFD_OK) {
+    printf("OHFD frequency index bounds/NA checks failed\n");
+    return 1;
+  }
+  // Schema 7.0 Page/ACK target callsign validation
+  if (ohfd_payload_page_ack(NULL, 0u, &p38) != OHFD_ERR_ARG ||
+      ohfd_payload_page_ack("", 0u, &p38) != OHFD_ERR_CALLSIGN ||
+      ohfd_payload_page_ack("W1AW/P7", 0u, &p38) != OHFD_ERR_CALLSIGN) {
+    printf("OHFD page_ack callsign bounds checks failed\n");
     return 1;
   }
 
