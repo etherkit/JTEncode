@@ -814,21 +814,21 @@ static int test_ohfd_all_schemas_and_tiers_bit_exact()
   rc = enc.ohfd30_encode("NT7S", "CN85kc", 10, symbols, 0, 3, 0x2Bu, "POTA!");
   if (rc != OHFD_OK || check_ohfd_str("schema0-beacon-overload", symbols, exp0)) return 1;
 
-  // Schema 1 (Balloon), OHFD60
+  // Schema 1 (Balloon, SondeHub gps_even_sec + piecewise 20m/120m alt), OHFD60
   static const char *exp1 =
-    "01643524553050242562366146316660261723524441643710735750164352624771075763136127237747"
-    "52207515521403124373025601643521027644277456764525146326020330714216465402604540164352";
-  rc = ohfd_payload_balloon(47, 12360, -52, 3420, 85, 1, 1, &p38);
+    "01643526513160563500665255626541124400466251746242235320164352622067415653626042263271"
+    "64574676514407041310403201643525314643237426254511705433320320014024526214410720164352";
+  rc = ohfd_payload_balloon(46, 47, 12360, -52, 3420, 84, &p38);
   if (rc != OHFD_OK) { printf("OHFD schema1 payload rc=%d\n", rc); return 1; }
   f = { "VK2FABC", 11, "QF56od", -10, 7, OHFD_SCHEMA_BALLOON, p38 };
   rc = enc.ohfd60_encode(&f, symbols);
   if (rc != OHFD_OK || check_ohfd_str("schema1", symbols, exp1)) return 1;
 
-  // Schema 2 (Weather), OHFD120 (NO_FIX grid + OHFD_POWER_NA)
+  // Schema 2 (Weather, 0.5 C temp_tenths_c + 930..1056 hPa), OHFD120 (NO_FIX + OHFD_POWER_NA)
   static const char *exp2 =
-    "13256040700423452542057563450003415776074257075615322601325604523303753167035434627720"
-    "27163305205461304551324513256042455764042011261021346365545374156753550644701261325604";
-  rc = ohfd_payload_weather(128, -12, 1013, 68, 14, 0x05u, &p38);
+    "13256042221625655571365160660152743465027475472077502551325604521604052137616446000430"
+    "51315313203277265051434513256044453160442217326066522460524224036407544667413661325604";
+  rc = ohfd_payload_weather(128, -125, 1052, 68, 14, 0x05u, &p38);
   if (rc != OHFD_OK) { printf("OHFD schema2 payload rc=%d\n", rc); return 1; }
   f = { "4U1UN", 13, NULL, OHFD_POWER_NA, 0, OHFD_SCHEMA_WEATHER, p38 };
   rc = enc.ohfd120_encode(&f, symbols);
@@ -855,33 +855,77 @@ static int test_ohfd_all_schemas_and_tiers_bit_exact()
   rc = enc.ohfd60_encode(&f, symbols);
   if (rc != OHFD_OK || check_ohfd_str("schema4", symbols, exp4)) return 1;
 
-  // Schema 5 (Extended Call), OHFD120
+  // Schema 5 (Self-Spot & Rendezvous), OHFD30
   static const char *exp5 =
-    "13256041335341030063331210620107337407062764502114625341325604764775340240221242526011"
-    "35416506242130564616175713256043556353437644624420466135663210370273146442450141325604";
-  rc = ohfd_payload_extended_call("B/P", 0x41u, 0x1234u, &p38);
+    "01536240455120111624322442103664550472117010333130451740153624641525737540717631063104"
+    "45661610773646013007132401536246703233551650405261575531614327707021306404215660153624";
+  rc = ohfd_payload_self_spot(ohfd_freq_hz_to_idx(14062300u), 0u, OHFD_ACT_POTA_US(3186u), &p38);
   if (rc != OHFD_OK) { printf("OHFD schema5 payload rc=%d\n", rc); return 1; }
-  f = { "VP2E/W1A", 15, "FK88lf", 37, 1, OHFD_SCHEMA_EXTENDED_CALL, p38 };
-  rc = enc.ohfd120_encode(&f, symbols);
+  f = { "NT7S/P", 0, "CN85kc", 37, 1, OHFD_SCHEMA_SELF_SPOT, p38 };
+  rc = enc.ohfd30_encode(&f, symbols);
   if (rc != OHFD_OK || check_ohfd_str("schema5", symbols, exp5)) return 1;
 
-  // Schema 6 (Precision Position), OHFD30
+  // Schema 6 (Precision Position + HF Check-In), OHFD30
   static const char *exp6 =
-    "01536244500322417255215661206063303254746736725166723200153624021766057054547324056523"
-    "15146676137322356416615201536244732576702267564633447154212467654373631623473750153624";
-  rc = ohfd_payload_precision_pos(77u, 31u, 45u, 18u, 4140u, 14, &p38);
+    "01536246500634707366427661255523620166735707023635543050153624312160564444112322646031"
+    "35543610121032555776745101536247236472343001431705260154070407012216772603063150153624";
+  rc = ohfd_payload_precision_pos(77u, 31u, 264, 18, 125, 12, 2u, &p38);
   if (rc != OHFD_OK) { printf("OHFD schema6 payload rc=%d\n", rc); return 1; }
   f = { "GB100BBC", 9, "IO91wm", 23, 4, OHFD_SCHEMA_PRECISION_POS, p38 };
   rc = enc.ohfd30_encode(&f, symbols);
   if (rc != OHFD_OK || check_ohfd_str("schema6", symbols, exp6)) return 1;
 
-  // Schema 7 (Raw), OHFD60
-  static const char *exp7 =
-    "01643520335076634376103760627166720203642360563272575220164352744630433537567124113437"
-    "56402762573627637437747401643520302611200100204711353405714775445150757462637100164352";
-  f = { "K1ABC/P", 1, "FN42gv", 0, 6, OHFD_SCHEMA_RAW, 0x2A55AA1234ULL };
+  // Schema 7.0 (Page / Closed-Loop ACK), OHFD30
+  static const char *exp70 =
+    "01536241072226327107107541561252422452770047727250646070153624663632436311746426617436"
+    "15307552115661274235562301536245630462551400702452002132047106352704050236667160153624";
+  rc = ohfd_payload_page_ack("NT7S", 4u, &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema7.0 payload rc=%d\n", rc); return 1; }
+  f = { "K7ACK", 0, "CN85kb", 37, 1, OHFD_SCHEMA_CONTROL, p38 };
+  rc = enc.ohfd30_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema7.0", symbols, exp70)) return 1;
+
+  // Schema 7.1 (EmComm SitRep), OHFD60
+  static const char *exp71 =
+    "01643520754776175075335450102142354037177021626741164660164352364350265427356734416407"
+    "51060532271370272504074101643527303557730113720117033024620427161467401273677230164352";
+  rc = ohfd_payload_emcomm_sitrep(2u, 0x05u, 4u, 120, ohfd_freq_hz_to_idx(146520000u), 0u, &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema7.1 payload rc=%d\n", rc); return 1; }
+  f = { "W7EM", 1, "CN85kc", 30, 2, OHFD_SCHEMA_CONTROL, p38 };
   rc = enc.ohfd60_encode(&f, symbols);
-  if (rc != OHFD_OK || check_ohfd_str("schema7", symbols, exp7)) return 1;
+  if (rc != OHFD_OK || check_ohfd_str("schema7.1", symbols, exp71)) return 1;
+
+  // Schema 7.2 (Extended Call), OHFD120
+  static const char *exp72 =
+    "13256040515247220003510711573567021553157254400027275011325604753172722561064132373504"
+    "35340417247223561646503413256046552133366734460515423537563200100674045455744241325604";
+  rc = ohfd_payload_extended_call("B/P", 0x41u, 0x523u, &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema7.2 payload rc=%d\n", rc); return 1; }
+  f = { "VP2E/W1A", 15, "FK88lf", 37, 1, OHFD_SCHEMA_CONTROL, p38 };
+  rc = enc.ohfd120_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema7.2", symbols, exp72)) return 1;
+
+  // Schema 7.7 (Raw 35-bit), OHFD60
+  static const char *exp77 =
+    "01643526635440727321725362076366603362615561567142074170164352750427353711747054135122"
+    "56577613356020037565111601643525517313241740323723557701577315053305716445536760164352";
+  rc = ohfd_payload_raw35(0x555AA1234ULL, &p38);
+  if (rc != OHFD_OK) { printf("OHFD schema7.7 payload rc=%d\n", rc); return 1; }
+  f = { "K1ABC/P", 1, "FN42gv", 0, 6, OHFD_SCHEMA_RAW, p38 };
+  rc = enc.ohfd60_encode(&f, symbols);
+  if (rc != OHFD_OK || check_ohfd_str("schema7.7", symbols, exp77)) return 1;
+
+  // Bounds & Top-12 POTA entity checks
+  if (OHFD_ACT_POTA_ENTITY(4u, 123u) != 0x2007Bu) {
+    printf("OHFD POTA JP-0123 mismatch: 0x%05X\n", (unsigned)OHFD_ACT_POTA_ENTITY(4u, 123u));
+    return 1;
+  }
+  if (ohfd_payload_self_spot(0u, 0u, OHFD_ACT_POTA_ENTITY(12u, 123u), &p38) != OHFD_ERR_PAYLOAD ||
+      ohfd_payload_balloon(47, 10, 12000, -40, 3600, 24, &p38) != OHFD_ERR_PAYLOAD ||
+      ohfd_payload_precision_pos(10u, 20u, 0, 0, 120, 20, 9u, &p38) != OHFD_ERR_PAYLOAD) {
+    printf("OHFD payload bounds checks failed\n");
+    return 1;
+  }
 
   return 0;
 }

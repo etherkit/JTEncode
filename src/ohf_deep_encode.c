@@ -1,8 +1,8 @@
 /*
  * ohf_deep_encode.c — Standalone MIT C99 reference TX encoder for OHFD30 / OHFD60 / OHFD120.
  *
- * Bit-for-bit identical to open-hf-2800's native/crates/ohf-phy/src/deep_snr.rs.
- * Zero malloc, zero floats, PROGMEM flash tables on AVR, compact stack (~126 B working buffers).
+ * Bit-for-bit identical to native/crates/ohf-phy/src/deep_snr.rs.
+ * Zero malloc, zero floats, ~705 bytes of ROM tables.
  */
 #include "ohf_deep_encode.h"
 
@@ -16,8 +16,7 @@
 #define OHFD_READ_U8(p) (*(const uint8_t *)(p))
 #endif
 
-static const char OHFD_CALL_ALPHABET[] OHFD_PROGMEM =
-    " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
+static const char OHFD_CALL_ALPHABET[] OHFD_PROGMEM = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
 static const char OHFD_TEXT6_ALPHABET[] OHFD_PROGMEM =
     " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/-+.?!:#@*=_()[]<>,;^$%&'\"~";
 
@@ -227,13 +226,70 @@ int ohfd_payload_beacon(uint8_t caps, const char *tag5, uint64_t *out_p38) {
     return OHFD_OK;
 }
 
+typedef struct {
+    uint32_t start_hz;
+    uint32_t step_hz;
+    uint16_t count;
+} ohfd_freq_seg_t;
+
+static const ohfd_freq_seg_t OHFD_FREQ_SEGS[21] = {
+    {   1800000u,   100u, 2001u }, /* 160m */
+    {   3500000u,   100u, 5001u }, /* 80m */
+    {   5250000u,   100u, 1601u }, /* 60m */
+    {   7000000u,   100u, 3001u }, /* 40m */
+    {  10100000u,   100u,  501u }, /* 30m */
+    {  14000000u,   100u, 3501u }, /* 20m */
+    {  18068000u,   100u, 1001u }, /* 17m */
+    {  21000000u,   100u, 4501u }, /* 15m */
+    {  24890000u,   100u, 1001u }, /* 12m */
+    {  28000000u,   100u, 2001u }, /* 10m CW/Digi */
+    {  28300000u,   100u, 2001u }, /* 10m SSB */
+    {  29500000u,  5000u,   41u }, /* 10m FM */
+    {  50000000u,   100u, 1501u }, /* 6m CW/SSB */
+    {  50250000u,   100u, 1001u }, /* 6m Digi/SSB */
+    {  52500000u,  5000u,   21u }, /* 6m FM */
+    { 144000000u,   100u, 3501u }, /* 2m Weak-Sig */
+    { 145200000u, 12500u,   33u }, /* 2m FM R1/R3 */
+    { 146400000u,  5000u,   41u }, /* 2m FM R2 */
+    { 147420000u,  5000u,   34u }, /* 2m FM R2 upper */
+    { 433400000u, 12500u,   17u }, /* 70cm FM R1 */
+    { 446000000u,  5000u,   21u }  /* 70cm FM R2 */
+};
+
+uint16_t ohfd_freq_hz_to_idx(uint32_t freq_hz) {
+    uint32_t base = 0;
+    uint32_t i;
+    for (i = 0; i < 21u; ++i) {
+        uint32_t end_hz = OHFD_FREQ_SEGS[i].start_hz +
+                          ((uint32_t)OHFD_FREQ_SEGS[i].count - 1u) * OHFD_FREQ_SEGS[i].step_hz;
+        if (freq_hz >= OHFD_FREQ_SEGS[i].start_hz && freq_hz <= end_hz) {
+            uint32_t off = (freq_hz - OHFD_FREQ_SEGS[i].start_hz + OHFD_FREQ_SEGS[i].step_hz / 2u) /
+                           OHFD_FREQ_SEGS[i].step_hz;
+            if (off < (uint32_t)OHFD_FREQ_SEGS[i].count) {
+                return (uint16_t)(base + off);
+            }
+        }
+        base += (uint32_t)OHFD_FREQ_SEGS[i].count;
+    }
+    return OHFD_FREQ_IDX_NA;
+}
+
 int ohfd_payload_balloon(
-    int8_t grid8_suffix, int32_t altitude_m, int16_t temp_c,
-    int32_t voltage_mv, int16_t speed_kt, uint8_t gps_live,
-    uint8_t status_bits, uint64_t *out_p38
+    int8_t gps_even_sec, int8_t grid8_suffix, int32_t altitude_m,
+    int16_t temp_c, int32_t voltage_mv, int16_t speed_kt,
+    uint64_t *out_p38
 ) {
-    uint64_t g8, alt, temp, volt, spd, gl, st;
+    uint64_t gt, g8, alt, temp, volt, spd;
     if (!out_p38) return OHFD_ERR_ARG;
+    if (gps_even_sec == OHFD_GPS_NO_FIX) {
+        gt = 31u;
+    } else if (gps_even_sec == OHFD_GPS_STALE) {
+        gt = 30u;
+    } else if (gps_even_sec >= 0 && gps_even_sec <= 58 && (gps_even_sec & 1) == 0) {
+        gt = (uint64_t)(gps_even_sec / 2);
+    } else {
+        return OHFD_ERR_PAYLOAD;
+    }
     if (grid8_suffix < 0) {
         g8 = 127u;
     } else if (grid8_suffix <= 99) {
@@ -243,11 +299,20 @@ int ohfd_payload_balloon(
     }
     if (altitude_m < 0) {
         alt = 1023u;
+    } else if (altitude_m < 15990) {
+        alt = ((uint64_t)altitude_m + 10u) / 20u;
+        if (alt > 799u) alt = 799u;
     } else {
-        alt = ((uint64_t)altitude_m + 15u) / 30u;
+        uint64_t above = (altitude_m > 16000) ? (uint64_t)(altitude_m - 16000) : 0u;
+        alt = 800u + (above + 60u) / 120u;
         if (alt > 1022u) alt = 1022u;
     }
-    temp = (temp_c == -128) ? 127u : (uint64_t)(clamp_i16(temp_c, -64, 62) + 64);
+    if (temp_c == OHFD_TEMP_NA) {
+        temp = 63u;
+    } else {
+        temp = (uint64_t)((clamp_i16(temp_c, -70, 54) + 70 + 1) / 2);
+        if (temp > 62u) temp = 62u;
+    }
     if (voltage_mv < 0) {
         volt = 63u;
     } else {
@@ -258,19 +323,17 @@ int ohfd_payload_balloon(
         if (volt > 62u) volt = 62u;
     }
     if (speed_kt < 0) {
-        spd = 31u;
+        spd = 15u;
     } else {
-        spd = ((uint64_t)speed_kt + 2u) / 5u;
-        if (spd > 30u) spd = 30u;
+        spd = ((uint64_t)speed_kt + 6u) / 12u;
+        if (spd > 14u) spd = 14u;
     }
-    gl = gps_live ? 1u : 0u;
-    st = (uint64_t)(status_bits & 0x03u);
-    *out_p38 = (g8 << 31) | (alt << 21) | (temp << 14) | (volt << 8) | (spd << 3) | (gl << 2) | st;
+    *out_p38 = (gt << 33) | (g8 << 26) | (alt << 16) | (temp << 10) | (volt << 4) | spd;
     return OHFD_OK;
 }
 
 int ohfd_payload_weather(
-    int16_t voltage_dv, int16_t temp_c, int32_t pressure_hpa,
+    int16_t voltage_dv, int16_t temp_tenths_c, int32_t pressure_hpa,
     int16_t humidity_pct, int16_t wind_kt, uint8_t alarm_flags,
     uint64_t *out_p38
 ) {
@@ -282,14 +345,20 @@ int ohfd_payload_weather(
         v = ((uint64_t)voltage_dv + 1u) / 2u;
         if (v > 126u) v = 126u;
     }
-    t = (temp_c == -128) ? 127u : (uint64_t)(clamp_i16(temp_c, -45, 81) + 45);
+    if (temp_tenths_c == OHFD_TEMP_TENTHS_NA) {
+        t = 255u;
+    } else {
+        int16_t clamped = clamp_i16(temp_tenths_c, -450, 820);
+        t = ((uint64_t)(clamped + 450) + 2u) / 5u;
+        if (t > 254u) t = 254u;
+    }
     if (pressure_hpa < 0) {
         p = 127u;
     } else {
         int32_t hpa = pressure_hpa;
-        if (hpa < 920) hpa = 920;
-        if (hpa > 1046) hpa = 1046;
-        p = (uint64_t)(hpa - 920);
+        if (hpa < 930) hpa = 930;
+        if (hpa > 1056) hpa = 1056;
+        p = (uint64_t)(hpa - 930);
     }
     if (humidity_pct < 0) {
         h = 63u;
@@ -303,8 +372,8 @@ int ohfd_payload_weather(
         w = ((uint64_t)wind_kt + 1u) / 2u;
         if (w > 30u) w = 30u;
     }
-    alm = (uint64_t)(alarm_flags & 0x3Fu);
-    *out_p38 = (v << 31) | (t << 24) | (p << 17) | (h << 11) | (w << 6) | alm;
+    alm = (uint64_t)(alarm_flags & 0x1Fu);
+    *out_p38 = (v << 31) | (t << 23) | (p << 16) | (h << 10) | (w << 5) | alm;
     return OHFD_OK;
 }
 
@@ -328,35 +397,116 @@ int ohfd_payload_short_text(uint8_t category, const char *text6, uint64_t *out_p
     return OHFD_OK;
 }
 
-int ohfd_payload_extended_call(const char *suffix3, uint8_t caps, uint16_t aux14, uint64_t *out_p38) {
+int ohfd_payload_self_spot(
+    uint16_t freq_idx, uint8_t mode, uint32_t activity_ref, uint64_t *out_p38
+) {
+    if (!out_p38) return OHFD_ERR_ARG;
+    if (freq_idx != OHFD_FREQ_IDX_NA && freq_idx >= OHFD_SPOT_FREQ_COUNT) {
+        return OHFD_ERR_PAYLOAD;
+    }
+    if (activity_ref > 0x7FFFFu) {
+        return OHFD_ERR_PAYLOAD;
+    }
+    *out_p38 = (((uint64_t)(freq_idx & 0x7FFFu)) << 23) |
+               (((uint64_t)(mode & 0x0Fu)) << 19) |
+               ((uint64_t)(activity_ref & 0x7FFFFu));
+    return OHFD_OK;
+}
+
+int ohfd_payload_precision_pos(
+    uint8_t lat_sub7, uint8_t lon_sub7, int16_t course_deg,
+    int16_t speed_kt, int16_t voltage_dv, int16_t temp_c,
+    uint8_t check_in_status, uint64_t *out_p38
+) {
+    uint64_t crs, spd, volt, tmp;
+    if (!out_p38) return OHFD_ERR_ARG;
+    if (check_in_status > 8u) return OHFD_ERR_PAYLOAD;
+    if (course_deg < 0) {
+        crs = 31u;
+    } else {
+        uint16_t deg = (uint16_t)(course_deg % 360);
+        crs = (uint64_t)(((deg + 6u) / 12u) % 30u);
+    }
+    if (speed_kt < 0) {
+        spd = 31u;
+    } else {
+        spd = ((uint64_t)speed_kt + 1u) / 2u;
+        if (spd > 30u) spd = 30u;
+    }
+    if (voltage_dv < 0) {
+        volt = 31u;
+    } else {
+        volt = ((uint64_t)voltage_dv + 2u) / 5u;
+        if (volt > 30u) volt = 30u;
+    }
+    if (temp_c == OHFD_TEMP_NA) {
+        tmp = 31u;
+    } else {
+        tmp = (uint64_t)((clamp_i16(temp_c, -40, 80) + 40 + 2) / 4);
+        if (tmp > 30u) tmp = 30u;
+    }
+    *out_p38 = (((uint64_t)(lat_sub7 & 0x7Fu)) << 31) |
+               (((uint64_t)(lon_sub7 & 0x7Fu)) << 24) |
+               (crs << 19) |
+               (spd << 14) |
+               (volt << 9) |
+               (tmp << 4) |
+               ((uint64_t)(check_in_status & 0x0Fu));
+    return OHFD_OK;
+}
+
+int ohfd_payload_page_ack(const char *target_call6, uint8_t reason, uint64_t *out_p38) {
+    size_t start = 0, len = 0;
+    uint64_t call32 = 0;
+    int rc;
+    if (!out_p38 || !target_call6) return OHFD_ERR_ARG;
+    trim_bounds(target_call6, &start, &len);
+    if (len == 0u || len > 6u) return OHFD_ERR_CALLSIGN;
+    rc = pack_base38(target_call6, 6u, &call32);
+    if (rc != OHFD_OK) return rc;
+    *out_p38 = (0ULL << 35) | (call32 << 3) | ((uint64_t)(reason & 0x07u));
+    return OHFD_OK;
+}
+
+int ohfd_payload_emcomm_sitrep(
+    uint8_t severity, uint8_t needs_mask, uint8_t headcount_bucket,
+    int16_t battery_dv, uint16_t net_freq_idx, uint8_t net_mode,
+    uint64_t *out_p38
+) {
+    uint64_t batt, body;
+    if (!out_p38) return OHFD_ERR_ARG;
+    if (net_freq_idx != OHFD_FREQ_IDX_NA && net_freq_idx >= OHFD_SPOT_FREQ_COUNT) {
+        return OHFD_ERR_PAYLOAD;
+    }
+    if (battery_dv < 0) {
+        batt = 31u;
+    } else {
+        batt = ((uint64_t)battery_dv + 2u) / 5u;
+        if (batt > 30u) batt = 30u;
+    }
+    body = (((uint64_t)(severity & 0x0Fu)) << 31) |
+           (((uint64_t)(needs_mask & 0x0Fu)) << 27) |
+           (((uint64_t)(headcount_bucket & 0x0Fu)) << 23) |
+           (batt << 18) |
+           (((uint64_t)(net_freq_idx & 0x7FFFu)) << 3) |
+           ((uint64_t)(net_mode & 0x07u));
+    *out_p38 = (1ULL << 35) | body;
+    return OHFD_OK;
+}
+
+int ohfd_payload_extended_call(const char *suffix3, uint8_t caps, uint16_t aux11, uint64_t *out_p38) {
     uint64_t suf16 = 0;
     int rc;
     if (!out_p38) return OHFD_ERR_ARG;
     rc = pack_base38(suffix3, 3u, &suf16);
     if (rc != OHFD_OK) return rc;
-    *out_p38 = (suf16 << 22) | (((uint64_t)caps) << 14) | ((uint64_t)(aux14 & 0x3FFFu));
+    *out_p38 = (2ULL << 35) | (suf16 << 19) | (((uint64_t)caps) << 11) | ((uint64_t)(aux11 & 0x7FFu));
     return OHFD_OK;
 }
 
-int ohfd_payload_precision_pos(
-    uint8_t lat_sub7, uint8_t lon_sub7, uint8_t course_deg6,
-    uint8_t speed_kt, uint16_t voltage_mv, int8_t temp_c, uint64_t *out_p38
-) {
-    uint16_t mv = voltage_mv;
-    uint64_t volt, tmp;
+int ohfd_payload_raw35(uint64_t bits35, uint64_t *out_p38) {
     if (!out_p38) return OHFD_ERR_ARG;
-    if (mv < 1800u) mv = 1800u;
-    if (mv > 5580u) mv = 5580u;
-    volt = ((uint64_t)(mv - 1800u) + 30u) / 60u;
-    if (volt > 63u) volt = 63u;
-    tmp = (uint64_t)((clamp_i16((int16_t)temp_c, -64, 62) + 64) / 2);
-    if (tmp > 63u) tmp = 63u;
-    *out_p38 = (((uint64_t)(lat_sub7 & 0x7Fu)) << 31) |
-               (((uint64_t)(lon_sub7 & 0x7Fu)) << 24) |
-               (((uint64_t)(course_deg6 & 0x3Fu)) << 18) |
-               (((uint64_t)(speed_kt & 0x3Fu)) << 12) |
-               (volt << 6) |
-               tmp;
+    *out_p38 = (7ULL << 35) | (bits35 & ((1ULL << 35) - 1ULL));
     return OHFD_OK;
 }
 
@@ -368,10 +518,6 @@ static void push_bits(uint8_t out[OHFD_INFO_BYTES], uint32_t *pos, uint64_t val,
         }
         ++(*pos);
     }
-}
-
-static uint8_t get_bit(const uint8_t *buf, uint32_t bit_idx) {
-    return (uint8_t)((buf[bit_idx / 8u] >> (7u - (bit_idx % 8u))) & 1u);
 }
 
 int ohfd_pack_frame(const ohfd_frame_t *frame, uint8_t out_info[OHFD_INFO_BYTES]) {
@@ -451,56 +597,58 @@ int ohfd_encode_symbols(
     uint8_t tier,
     uint8_t out_symbols[OHFD_TOTAL_SYMBOLS]
 ) {
+    uint8_t info[OHFD_INFO_BYTES];
     uint8_t msg[OHFD_MSG_BYTES];
     uint8_t cw[OHFD_CODE_BYTES];
-    uint8_t interleaved[OHFD_CODE_BYTES];
+    uint8_t interleaved[OHFD_CODE_BITS];
+    uint8_t data_syms[144];
     uint32_t crc;
     uint16_t lfsr = 0xACE1u;
-    uint32_t i, j, d_idx = 0, out_idx = 0, block;
+    uint32_t i, k, d_idx = 0, out_idx = 0, block;
     int rc;
 
     if (!frame || !out_symbols || tier > OHFD_TIER_120) {
         return OHFD_ERR_ARG;
     }
 
-    rc = ohfd_pack_frame(frame, msg);
+    rc = ohfd_pack_frame(frame, info);
     if (rc != OHFD_OK) {
         return rc;
     }
 
-    crc = ohfd_crc24q(msg, OHFD_INFO_BYTES);
+    memcpy(msg, info, OHFD_INFO_BYTES);
+    crc = ohfd_crc24q(info, OHFD_INFO_BYTES);
     msg[15] = (uint8_t)((crc >> 16) & 0xFFu);
     msg[16] = (uint8_t)((crc >> 8) & 0xFFu);
     msg[17] = (uint8_t)(crc & 0xFFu);
 
     ohfd_ldpc_encode(msg, cw);
 
-    /* LFSR whitening + coprime interleaver (i * 137 + 19) % 432 into bit-packed 54-byte buffer */
-    memset(interleaved, 0, sizeof(interleaved));
+    /* LFSR whitening + coprime interleaver (i * 137 + 19) % 432 */
     for (i = 0; i < OHFD_CODE_BITS; ++i) {
         uint8_t wbit = (uint8_t)(lfsr & 1u);
         uint16_t fb = (uint16_t)((lfsr ^ (lfsr >> 2) ^ (lfsr >> 3) ^ (lfsr >> 5)) & 1u);
-        uint8_t cbit = get_bit(cw, i);
-        uint32_t dst = (i * 137u + 19u) % OHFD_CODE_BITS;
+        uint8_t cbit = (uint8_t)((cw[i / 8u] >> (7u - (i % 8u))) & 1u);
         lfsr = (uint16_t)((lfsr >> 1) | (fb << 15));
-        if ((cbit ^ wbit) != 0u) {
-            interleaved[dst / 8u] |= (uint8_t)(1u << (7u - (dst % 8u)));
-        }
+        interleaved[(i * 137u + 19u) % OHFD_CODE_BITS] = (uint8_t)(cbit ^ wbit);
+    }
+
+    for (k = 0; k < 144u; ++k) {
+        uint8_t val = (uint8_t)((interleaved[3u * k] << 2) |
+                                (interleaved[3u * k + 1u] << 1) |
+                                interleaved[3u * k + 2u]);
+        data_syms[k] = OHFD_READ_U8(&OHFD_GRAY8_ENC[val]);
     }
 
     for (block = 0; block < 4u; ++block) {
+        uint32_t j;
         for (j = 0; j < 7u; ++j) {
             out_symbols[out_idx++] = OHFD_READ_U8(&OHFD_COSTAS[tier][j]);
         }
         if (block < 3u) {
-            for (j = 0; j < 48u; ++j) {
-                uint32_t bit0 = 3u * d_idx;
-                uint8_t val = (uint8_t)((get_bit(interleaved, bit0) << 2) |
-                                        (get_bit(interleaved, bit0 + 1u) << 1) |
-                                        get_bit(interleaved, bit0 + 2u));
-                out_symbols[out_idx++] = OHFD_READ_U8(&OHFD_GRAY8_ENC[val]);
-                ++d_idx;
-            }
+            memcpy(&out_symbols[out_idx], &data_syms[d_idx], 48u);
+            d_idx += 48u;
+            out_idx += 48u;
         }
     }
     return OHFD_OK;
